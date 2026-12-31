@@ -7,6 +7,7 @@ Tap Cloudy, Fine or Bright to log how you feel, or hold and drag to adjust mood 
 Use it in your browser at [moodflow.cloud.run](https://moodflow.cloud.run), or get the Android app from [Releases](https://github.com/schulzad/moodflow/releases).
 
 - **Spec:** [`mood_flow.smdl`](mood_flow.smdl) (SMDL 2.3) describes the mood model, gestures, sync, non-judgment rules and Android design.
+- **Feature board:** [`FeatureBoard.smdl`](FeatureBoard.smdl) lists what comes next and the known issues.
 - **Web App:** [`app/`](app/) uses React 19, TypeScript and Vite. It saves to browser `localStorage`, optionally syncs through Firebase Auth and Firestore, and runs on Cloud Run via `app/server.js`.
 - **Android App:** [`android/`](android/) uses Kotlin, Jetpack Compose and Room. It has the same optional sync, plus a home screen widget, a Quick Settings tile and haptics.
 
