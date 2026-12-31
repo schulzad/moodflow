@@ -390,15 +390,35 @@ export function BeneathTheSurface({
           )}
 
           {/* Observational Summary */}
-          <div className="space-y-1.5">
-            <p className="font-serif-pond text-xl sm:text-[22px] leading-snug text-ink">
-              {summary.headline}
-            </p>
-            {entries.length > 0 && (
-              <p className="text-xs text-ink-soft/75">
-                Most common mood:{' '}
-                <span className="text-ink font-medium">{summary.dominant_weather}</span>
+          <div className="space-y-2.5">
+            <div className="space-y-1.5">
+              <p className="font-serif-pond text-xl sm:text-[22px] leading-snug text-ink">
+                {summary.headline}
               </p>
+              {entries.length > 1 && summary.common_words.length > 0 && (
+                <p className="text-xs text-ink-soft/75">
+                  Most common weather:{' '}
+                  <span className="text-ink font-medium">{summary.dominant_weather}</span>
+                </p>
+              )}
+            </div>
+
+            {summary.brighter_note && summary.brighter_note_entry_id && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedGap(null);
+                  setSelectedId(summary.brighter_note_entry_id ?? null);
+                }}
+                className="w-full text-left rounded-2xl border border-tint/14 bg-tint/[0.04] hover:bg-tint/[0.08] px-4 py-3 transition-colors space-y-0.5"
+              >
+                <p className="text-[11px] text-ink-soft/70">
+                  {summary.brighter_note_label ?? 'A bright moment, in your words'}
+                </p>
+                <p className="font-serif-pond italic text-sm text-ink/90 leading-relaxed">
+                  “{summary.brighter_note}”
+                </p>
+              </button>
             )}
           </div>
 

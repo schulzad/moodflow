@@ -33,11 +33,7 @@ export interface PersistResult {
   entry: ObservationEntry;
 }
 
-export interface TideSummary {
-  headline: string;
-  dominant_weather: string;
-  count: number;
-}
+export { summarize_tide, type TideSummary } from './tide-summary';
 
 export interface ExportArtifact {
   filename: string;
@@ -572,115 +568,6 @@ export async function delete_all_entries(ownerId: string | null): Promise<void> 
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, OBSERVATIONS_COLLECTION);
   }
-}
-
-function dayPart(iso: string): string {
-  const date = new Date(iso);
-  const weekday = date.toLocaleDateString(undefined, { weekday: 'long' });
-  const hour = date.getHours();
-  const part =
-    hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : hour < 21 ? 'evening' : 'night';
-  return `${weekday} ${part}`;
-}
-
-/**
- * Composes a brief, observational, non-evaluative summary over a slice of entries.
- * Speaks in cadence and texture—never numeric averages, streaks, or prescriptions.
- */
-export function summarize_tide(entries: ObservationEntry[]): TideSummary {
-  if (entries.length === 0) {
-    return {
-      headline: 'No entries in this window yet.',
-      dominant_weather: 'Unlogged',
-      count: 0,
-    };
-  }
-
-  if (entries.length === 1) {
-    const only = entries[0];
-    return {
-      headline: `One moment logged—${only.descriptor.toLowerCase()} on ${dayPart(only.timestamp)}.`,
-      dominant_weather: only.descriptor,
-      count: 1,
-    };
-  }
-
-  const valenceBands = { low: 0, fine: 0, bright: 0 };
-  const energyBands = { low: 0, calm: 0, stirred: 0 };
-  const descriptorCounts = new Map<string, number>();
-
-  for (const e of entries) {
-    if (e.valence_score <= 3) valenceBands.low++;
-    else if (e.valence_score <= 7) valenceBands.fine++;
-    else valenceBands.bright++;
-
-    if (e.energy_offset <= -2) energyBands.low++;
-    else if (e.energy_offset >= 2) energyBands.stirred++;
-    else energyBands.calm++;
-
-    descriptorCounts.set(e.descriptor, (descriptorCounts.get(e.descriptor) ?? 0) + 1);
-  }
-
-  let dominant_weather = entries[entries.length - 1].descriptor;
-  let maxCount = 0;
-  for (const [desc, count] of descriptorCounts.entries()) {
-    if (count > maxCount) {
-      maxCount = count;
-      dominant_weather = desc;
-    }
-  }
-
-  const total = entries.length;
-  let basePhrase: string;
-  if (valenceBands.fine >= total * 0.5) {
-    basePhrase =
-      energyBands.calm >= total * 0.5
-        ? 'Mostly calm and fine'
-        : energyBands.stirred > energyBands.low
-          ? 'Mostly steady, with higher-energy stretches'
-          : 'Mostly steady and low-key';
-  } else if (valenceBands.bright >= total * 0.5) {
-    basePhrase =
-      energyBands.stirred >= total * 0.4
-        ? 'Mostly bright and energized'
-        : 'Mostly clear and warm';
-  } else if (valenceBands.low >= total * 0.5) {
-    basePhrase =
-      energyBands.low >= total * 0.4
-        ? 'Mostly heavy and low-energy'
-        : 'Mostly heavier moods';
-  } else {
-    basePhrase = 'Varied moods across this stretch';
-  }
-
-  const squall = [...entries]
-    .reverse()
-    .find((e) => e.valence_score <= 2 && e.energy_offset >= 2);
-  const brightSpell = [...entries].reverse().find((e) => e.valence_score >= 9);
-  const heavySpell = [...entries].reverse().find((e) => e.valence_score <= 2);
-  const latest = entries[entries.length - 1];
-
-  let detail = '';
-  if (squall && valenceBands.low < total * 0.5) {
-    detail = `, with a tense stretch ${dayPart(squall.timestamp)}`;
-  } else if (
-    heavySpell &&
-    latest.valence_score >= 5 &&
-    heavySpell.id !== latest.id &&
-    valenceBands.low < total * 0.5
-  ) {
-    detail = `, returning to ${latest.descriptor.toLowerCase()} after a heavier ${dayPart(heavySpell.timestamp)}`;
-  } else if (brightSpell && valenceBands.bright < total * 0.5) {
-    detail = `, with a bright lift ${dayPart(brightSpell.timestamp)}`;
-  } else if (energyBands.stirred > 0 && energyBands.low > 0) {
-    detail = ', moving between high-energy moments and quiet stillness';
-  }
-
-  return {
-    headline: `${basePhrase}${detail}.`,
-    dominant_weather,
-    count: entries.length,
-  };
 }
 
 function csvEscape(value: string): string {
