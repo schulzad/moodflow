@@ -829,6 +829,8 @@ Module("MoodFlow") {
            and Android Share Sheet JSON/CSV export.
       - Slice 2A (Implemented — Android-native entry points):
         - Jetpack Glance 4x2 home screen widget (1-tap Cloudy / Fine / Bright + quiet Undo, zero streaks or counts).
+          Widgets can't receive drags, so its pond opens the capture sheet below for mood and energy; when the
+          widget is too short for the pond, a button in its header does.
         - Quick Settings TileService launching a translucent capture sheet over any app.
       - Slice 2B (Implemented — Optional Cloud Sync):
         - Optional Android Credential Manager + Firebase Auth (Google Sign-In) + offline-first

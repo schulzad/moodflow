@@ -2,23 +2,34 @@ package run.cloud.moodflow.widget
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.updateAppWidgetState
@@ -28,6 +39,7 @@ import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
@@ -51,6 +63,9 @@ import run.cloud.moodflow.domain.BaseMood
 import run.cloud.moodflow.domain.PondTheme
 import run.cloud.moodflow.domain.PondThemeResolver
 import run.cloud.moodflow.domain.ThemePreference
+import run.cloud.moodflow.domain.WeatherEngine
+import run.cloud.moodflow.tile.QuickCaptureActivity
+import run.cloud.moodflow.ui.theme.PondUiTokens
 import run.cloud.moodflow.ui.theme.pondUiTokensFor
 import java.time.LocalTime
 
@@ -59,6 +74,11 @@ internal val KEY_LAST_DESCRIPTOR = stringPreferencesKey("last_mood_label_v2")
 internal val KEY_THEME_PREFERENCE = stringPreferencesKey("theme_preference")
 internal val PARAM_MOOD = ActionParameters.Key<String>("base_mood")
 internal val PARAM_UNDO_ENTRY_ID = ActionParameters.Key<String>("undo_entry_id")
+
+private val COMPACT_SIZE = DpSize(220.dp, 110.dp)
+private val POND_SIZE = DpSize(220.dp, 168.dp)
+
+internal fun hasRoomForPond(widgetHeight: Dp): Boolean = widgetHeight >= POND_SIZE.height
 
 internal data class WidgetBannerState(
   val entryId: String?,
@@ -85,10 +105,12 @@ internal fun resolveWidgetTheme(
 /**
  * Calm 4x2 Jetpack Glance home-screen widget: 1-tap Cloudy / Fine / Bright + quiet Undo.
  * Writes directly to local Room storage with zero streaks, counts, or grades.
+ * Widgets can't receive drags, so the pond opens QuickCaptureActivity to set mood and energy.
  */
 class MoodFlowWidget : GlanceAppWidget() {
 
   override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
+  override val sizeMode = SizeMode.Responsive(setOf(COMPACT_SIZE, POND_SIZE))
 
   override suspend fun provideGlance(context: Context, id: GlanceId) {
     provideContent {
@@ -154,6 +176,7 @@ private fun MoodFlowWidgetContent(
   val finePillBg = if (tokens.isLight) Color(0xFFFFFFFF) else Color(0xFF1E3F57).let {
     if (theme == PondTheme.TARN) Color(0xFF1D4033) else it
   }
+  val showPond = hasRoomForPond(LocalSize.current.height)
 
   Column(
     modifier = GlanceModifier
@@ -235,21 +258,48 @@ private fun MoodFlowWidgetContent(
             .semantics { contentDescription = "Open MoodFlow" }
             .clickable(actionStartActivity<MainActivity>()),
         )
-        Text(
-          text = "How are you feeling?",
-          style = TextStyle(
-            color = ColorProvider(tokens.inkSoft),
-            fontSize = 12.sp,
-          ),
-          maxLines = 1,
-          modifier = GlanceModifier
-            .semantics { contentDescription = "Open MoodFlow" }
-            .clickable(actionStartActivity<MainActivity>()),
-        )
+        if (showPond) {
+          Text(
+            text = "How are you feeling?",
+            style = TextStyle(
+              color = ColorProvider(tokens.inkSoft),
+              fontSize = 12.sp,
+            ),
+            maxLines = 1,
+            modifier = GlanceModifier
+              .semantics { contentDescription = "Open MoodFlow" }
+              .clickable(actionStartActivity<MainActivity>()),
+          )
+        } else {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = GlanceModifier
+              .height(36.dp)
+              .cornerRadius(14.dp)
+              .background(ColorProvider(pillBg))
+              .opensPond()
+              .padding(horizontal = 12.dp),
+          ) {
+            Text(
+              text = "Open the pond",
+              style = TextStyle(
+                color = ColorProvider(tokens.inkStrong),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+              ),
+              maxLines = 1,
+            )
+          }
+        }
       }
     }
 
     Spacer(modifier = GlanceModifier.height(6.dp))
+
+    if (showPond) {
+      WidgetPond(theme = theme, tokens = tokens, modifier = GlanceModifier.defaultWeight())
+      Spacer(modifier = GlanceModifier.height(8.dp))
+    }
 
     Row(
       modifier = GlanceModifier.fillMaxWidth(),
@@ -276,6 +326,58 @@ private fun MoodFlowWidgetContent(
         modifier = GlanceModifier.defaultWeight(),
       )
     }
+  }
+}
+
+@Composable
+private fun GlanceModifier.opensPond(): GlanceModifier =
+  semantics { contentDescription = "Open the pond to set mood and energy" }
+    .clickable(actionStartActivity(QuickCaptureActivity.launchIntent(LocalContext.current)))
+
+@Composable
+private fun WidgetPond(
+  theme: PondTheme,
+  tokens: PondUiTokens,
+  modifier: GlanceModifier = GlanceModifier,
+) {
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = modifier
+      .fillMaxWidth()
+      .cornerRadius(16.dp)
+      .background(ImageProvider(stillWater(theme)), ContentScale.FillBounds)
+      .opensPond(),
+  ) {
+    Text(
+      text = "Open the pond",
+      style = TextStyle(
+        color = ColorProvider(tokens.inkStrong),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+      ),
+      maxLines = 1,
+    )
+    Text(
+      text = "Drag to set mood and energy",
+      style = TextStyle(
+        color = ColorProvider(tokens.inkSoft),
+        fontSize = 12.sp,
+      ),
+      maxLines = 1,
+    )
+  }
+}
+
+private fun stillWater(theme: PondTheme): Bitmap {
+  val surface = WeatherEngine.derivePondSurface(valenceScore = 5, energyOffset = 0, theme = theme)
+  val sky = WeatherEngine.parseHexToArgb(surface.skyTone)
+  val mid = WeatherEngine.parseHexToArgb(surface.midTone)
+  return Bitmap.createBitmap(1, 64, Bitmap.Config.ARGB_8888).also { bitmap ->
+    val paint = Paint().apply {
+      shader = LinearGradient(0f, 0f, 0f, 64f, sky, mid, Shader.TileMode.CLAMP)
+    }
+    Canvas(bitmap).drawPaint(paint)
   }
 }
 
