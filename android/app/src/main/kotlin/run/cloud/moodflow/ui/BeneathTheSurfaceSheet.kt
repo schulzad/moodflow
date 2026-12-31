@@ -271,18 +271,51 @@ fun BeneathTheSurfaceSheet(
       ) {
         item {
           Spacer(modifier = Modifier.height(6.dp))
-          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-              text = summary.headline,
-              style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp, lineHeight = 26.sp),
-              color = tokens.ink,
-            )
-            if (entries.isNotEmpty()) {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Text(
-                text = "Most common mood: ${summary.dominantWeather}",
-                color = tokens.inkSoft.copy(alpha = 0.78f),
-                fontSize = 12.sp,
+                text = summary.headline,
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp, lineHeight = 26.sp),
+                color = tokens.ink,
               )
+              if (entries.size > 1 && summary.commonWords.isNotEmpty()) {
+                Text(
+                  text = "Most common weather: ${summary.dominantWeather}",
+                  color = tokens.inkSoft.copy(alpha = 0.78f),
+                  fontSize = 12.sp,
+                )
+              }
+            }
+
+            val quoteText = summary.brighterNote
+            val quoteEntryId = summary.brighterNoteEntryId
+            if (!quoteText.isNullOrBlank() && !quoteEntryId.isNullOrBlank()) {
+              Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(16.dp))
+                  .background(tokens.tint.copy(alpha = 0.045f))
+                  .border(1.dp, tokens.tint.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                  .clickable(role = Role.Button) {
+                    selectedGap = null
+                    selectedId = quoteEntryId
+                  }
+                  .padding(horizontal = 14.dp, vertical = 11.dp),
+              ) {
+                Text(
+                  text = summary.brighterNoteLabel ?: "A bright moment, in your words",
+                  color = tokens.inkSoft.copy(alpha = 0.72f),
+                  fontSize = 11.sp,
+                )
+                Text(
+                  text = "“$quoteText”",
+                  color = tokens.ink.copy(alpha = 0.90f),
+                  fontSize = 13.sp,
+                  lineHeight = 19.sp,
+                  fontStyle = FontStyle.Italic,
+                )
+              }
             }
           }
         }

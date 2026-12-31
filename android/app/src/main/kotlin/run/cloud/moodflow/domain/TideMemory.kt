@@ -10,12 +10,15 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.sign
 
 const val WHISPER_MAX_CHARS = 140
 const val NUANCE_MAX_CHARS = 100
@@ -44,6 +47,10 @@ data class MergePlan(
 data class TideSummary(
   val headline: String,
   val dominantWeather: String,
+  val commonWords: List<String> = emptyList(),
+  val brighterNote: String? = null,
+  val brighterNoteEntryId: String? = null,
+  val brighterNoteLabel: String? = null,
   val count: Int,
 )
 
@@ -91,97 +98,179 @@ object TideMemory {
   fun parseEpochMs(isoTimestamp: String): Long =
     runCatching { Instant.parse(isoTimestamp).toEpochMilli() }.getOrDefault(0L)
 
+  private fun parseInstantOrNull(iso: String): Instant? =
+    runCatching { Instant.parse(iso) }
+      .recoverCatching { OffsetDateTime.parse(iso).toInstant() }
+      .getOrNull()
+
+  private fun formatWordList(words: List<String>): String = when (words.size) {
+    0 -> "Varied"
+    1 -> words[0]
+    2 -> "${words[0]} and ${words[1]}"
+    else -> words.dropLast(1).joinToString(", ") + ", and " + words.last()
+  }
+
+  private fun pickBrighterNote(
+    entries: List<Pair<ObservationEntry, Instant>>,
+    allBrighter: Boolean,
+  ): Triple<String?, String?, String?> {
+    var bestEntry: ObservationEntry? = null
+    var bestInstant: Instant? = null
+    for ((entry, instant) in entries) {
+      val note = entry.whisper?.trim().orEmpty()
+      if (note.isEmpty() || entry.valenceScore <= 5) continue
+      val prev = bestEntry
+      val prevInst = bestInstant
+      if (
+        prev == null ||
+        entry.valenceScore > prev.valenceScore ||
+        (entry.valenceScore == prev.valenceScore && (prevInst == null || !instant.isBefore(prevInst)))
+      ) {
+        bestEntry = entry
+        bestInstant = instant
+      }
+    }
+    val chosen = bestEntry ?: return Triple(null, null, null)
+    val note = chosen.whisper?.trim()?.takeIf { it.isNotEmpty() } ?: return Triple(null, null, null)
+    val label = if (allBrighter) "From your notes" else "A bright moment, in your words"
+    return Triple(note, chosen.id, label)
+  }
+
   fun summarizeTide(
     entries: List<ObservationEntry>,
     zoneId: ZoneId = ZoneId.systemDefault(),
   ): TideSummary {
-    if (entries.isEmpty()) {
+    val valid = entries
+      .mapNotNull { entry -> parseInstantOrNull(entry.timestamp)?.let { entry to it } }
+      .sortedBy { it.second }
+
+    if (valid.isEmpty()) {
       return TideSummary(
         headline = "No entries in this window yet.",
         dominantWeather = "Unlogged",
+        commonWords = emptyList(),
         count = 0,
       )
     }
 
-    if (entries.size == 1) {
-      val only = entries.first()
+    if (valid.size == 1) {
+      val (only, _) = valid.first()
+      val (note, noteId, noteLabel) = pickBrighterNote(valid, only.valenceScore > 5)
       return TideSummary(
         headline = "One moment logged—${only.descriptor.lowercase(Locale.getDefault())} on ${dayPart(only.timestamp, zoneId)}.",
         dominantWeather = only.descriptor,
+        commonWords = listOf(only.descriptor),
+        brighterNote = note,
+        brighterNoteEntryId = noteId,
+        brighterNoteLabel = noteLabel,
         count = 1,
       )
     }
 
-    var lowValence = 0
-    var fineValence = 0
-    var brightValence = 0
-    var lowEnergy = 0
-    var calmEnergy = 0
-    var stirredEnergy = 0
+    var lower = 0
+    var middle = 0
+    var brighter = 0
     val descriptorCounts = linkedMapOf<String, Int>()
 
-    for (entry in entries) {
+    for ((entry, _) in valid) {
       when {
-        entry.valenceScore <= 3 -> lowValence++
-        entry.valenceScore <= 7 -> fineValence++
-        else -> brightValence++
-      }
-      when {
-        entry.energyOffset <= -2 -> lowEnergy++
-        entry.energyOffset >= 2 -> stirredEnergy++
-        else -> calmEnergy++
+        entry.valenceScore < 5 -> lower++
+        entry.valenceScore == 5 -> middle++
+        else -> brighter++
       }
       descriptorCounts[entry.descriptor] = (descriptorCounts[entry.descriptor] ?: 0) + 1
     }
 
-    var dominantWeather = entries.last().descriptor
-    var maxCount = 0
-    for ((desc, count) in descriptorCounts) {
-      if (count > maxCount) {
-        maxCount = count
-        dominantWeather = desc
+    val n = valid.size
+    val maxCount = descriptorCounts.values.maxOrNull() ?: 0
+    val topWords = descriptorCounts.entries
+      .filter { it.value == maxCount }
+      .map { it.key }
+
+    val commonWords = if (maxCount >= 2 && topWords.size <= 3) topWords else emptyList()
+    val dominantWeather = if (commonWords.isNotEmpty()) formatWordList(commonWords) else "Varied"
+
+    val opening = when {
+      lower > n / 2.0 -> when {
+        lower == n -> "Every moment in this stretch leaned toward cloudier weather."
+        brighter > 0 -> "Mostly cloudier weather, with some brighter moments."
+        else -> "Mostly cloudier weather."
+      }
+      brighter > n / 2.0 -> when {
+        brighter == n -> "Every moment in this stretch leaned toward brighter weather."
+        lower > 0 -> "Mostly brighter weather, with some cloudier moments."
+        else -> "Mostly brighter weather."
+      }
+      middle > n / 2.0 -> when {
+        lower > 0 && brighter > 0 -> "Mostly in the middle, with some moments on either side."
+        lower > 0 -> "Mostly in the middle, with some cloudier moments."
+        brighter > 0 -> "Mostly in the middle, with some brighter moments."
+        else -> "Every moment in this stretch was in the middle."
+      }
+      lower > 0 && brighter > 0 -> if (middle > 0) {
+        "A mix of cloudier and brighter moments, along with some in the middle."
+      } else {
+        "A mix of cloudier and brighter moments."
+      }
+      else -> "A mix of ${if (lower > 0) "cloudier" else "brighter"} moments and moments in the middle."
+    }
+
+    // Conservative daytime (06:00..16:59) vs evening (17:00..23:59) rhythm check
+    val daytime = mutableListOf<Pair<ObservationEntry, LocalDate>>()
+    val evening = mutableListOf<Pair<ObservationEntry, LocalDate>>()
+
+    for ((entry, instant) in valid) {
+      val zdt = instant.atZone(zoneId)
+      val hour = zdt.hour
+      val day = zdt.toLocalDate()
+      when {
+        hour in 6..16 -> daytime += entry to day
+        hour >= 17 -> evening += entry to day
       }
     }
 
-    val total = entries.size.toDouble()
-    val basePhrase = when {
-      fineValence >= total * 0.5 -> when {
-        calmEnergy >= total * 0.5 -> "Mostly calm and fine"
-        stirredEnergy > lowEnergy -> "Mostly steady, with higher-energy stretches"
-        else -> "Mostly steady and low-key"
+    val daytimeDays = daytime.map { it.second }.toSet()
+    val eveningDays = evening.map { it.second }.toSet()
+    var timing = ""
+
+    if (daytime.size >= 4 && evening.size >= 4 && daytimeDays.size >= 3 && eveningDays.size >= 3) {
+      val dayAvg = daytime.map { it.first.valenceScore }.average()
+      val eveAvg = evening.map { it.first.valenceScore }.average()
+      val diff = eveAvg - dayAvg
+      if (abs(diff) >= 2.0) {
+        val dir = sign(diff)
+        var comparable = 0
+        var consistent = 0
+        for (day in daytimeDays) {
+          if (day !in eveningDays) continue
+          val dayVals = daytime.filter { it.second == day }.map { it.first.valenceScore }
+          val eveVals = evening.filter { it.second == day }.map { it.first.valenceScore }
+          if (dayVals.isNotEmpty() && eveVals.isNotEmpty()) {
+            comparable++
+            if ((eveVals.average() - dayVals.average()) * dir > 0.0) {
+              consistent++
+            }
+          }
+        }
+        if (comparable >= 3 && consistent.toDouble() / comparable.toDouble() >= 0.7) {
+          timing = if (diff < 0.0) {
+            " Evening moments tended to be lower than earlier ones."
+          } else {
+            " Evening moments tended to be brighter than earlier ones."
+          }
+        }
       }
-      brightValence >= total * 0.5 ->
-        if (stirredEnergy >= total * 0.4) "Mostly bright and energized" else "Mostly clear and warm"
-      lowValence >= total * 0.5 ->
-        if (lowEnergy >= total * 0.4) "Mostly heavy and low-energy" else "Mostly heavier moods"
-      else -> "Varied moods across this stretch"
     }
 
-    val reversed = entries.asReversed()
-    val squall = reversed.firstOrNull { it.valenceScore <= 2 && it.energyOffset >= 2 }
-    val brightSpell = reversed.firstOrNull { it.valenceScore >= 9 }
-    val heavySpell = reversed.firstOrNull { it.valenceScore <= 2 }
-    val latest = entries.last()
-
-    val detail = when {
-      squall != null && lowValence < total * 0.5 ->
-        ", with a tense stretch ${dayPart(squall.timestamp, zoneId)}"
-      heavySpell != null &&
-        latest.valenceScore >= 5 &&
-        heavySpell.id != latest.id &&
-        lowValence < total * 0.5 ->
-        ", returning to ${latest.descriptor.lowercase(Locale.getDefault())} after a heavier ${dayPart(heavySpell.timestamp, zoneId)}"
-      brightSpell != null && brightValence < total * 0.5 ->
-        ", with a bright lift ${dayPart(brightSpell.timestamp, zoneId)}"
-      stirredEnergy > 0 && lowEnergy > 0 ->
-        ", moving between high-energy moments and quiet stillness"
-      else -> ""
-    }
-
+    val (note, noteId, noteLabel) = pickBrighterNote(valid, brighter == n)
     return TideSummary(
-      headline = "$basePhrase$detail.",
+      headline = opening + timing,
       dominantWeather = dominantWeather,
-      count = entries.size,
+      commonWords = commonWords,
+      brighterNote = note,
+      brighterNoteEntryId = noteId,
+      brighterNoteLabel = noteLabel,
+      count = n,
     )
   }
 

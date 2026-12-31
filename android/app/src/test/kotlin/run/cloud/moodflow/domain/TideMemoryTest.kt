@@ -3,6 +3,7 @@ package run.cloud.moodflow.domain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -10,11 +11,35 @@ import java.time.ZoneId
 
 class TideMemoryTest {
 
+  private fun sampleEntry(
+    id: String,
+    timestamp: String,
+    valenceScore: Int,
+    descriptor: String,
+    whisper: String? = null,
+  ): ObservationEntry = ObservationEntry(
+    id = id,
+    schemaVersion = 2,
+    timestamp = timestamp,
+    baseMood = when {
+      valenceScore < 5 -> "sad"
+      valenceScore == 5 -> "fine"
+      else -> "happy"
+    },
+    valenceOffset = 0,
+    valenceScore = valenceScore,
+    energyOffset = 0,
+    descriptor = descriptor,
+    whisper = whisper,
+  )
+
   @Test
   fun `summarizeTide handles empty and sample week non-judgmentally`() {
     val empty = TideMemory.summarizeTide(emptyList())
     assertEquals(0, empty.count)
     assertEquals("Unlogged", empty.dominantWeather)
+    assertTrue(empty.commonWords.isEmpty())
+    assertNull(empty.brighterNote)
 
     val week = TideMemory.buildSampleWeek(nowEpochMs = 1_766_600_000_000L)
     assertEquals(9, week.size)
@@ -22,6 +47,65 @@ class TideMemoryTest {
     assertEquals(9, summary.count)
     assertTrue(summary.headline.endsWith("."))
     assertTrue(!summary.headline.contains("streak", ignoreCase = true))
+  }
+
+  @Test
+  fun `summarizeTide treats score 4 as cloudier rather than fine and joins tied weather words`() {
+    val entries = listOf(
+      sampleEntry("1", "2026-12-26T09:00:00Z", 4, "Hazy"),
+      sampleEntry("2", "2026-12-26T12:00:00Z", 4, "Hazy"),
+      sampleEntry("3", "2026-12-26T15:00:00Z", 0, "Stormy"),
+      sampleEntry("4", "2026-12-26T19:00:00Z", 0, "Stormy"),
+    )
+
+    val summary = TideMemory.summarizeTide(entries, ZoneId.of("UTC"))
+    assertEquals("Every moment in this stretch leaned toward cloudier weather.", summary.headline)
+    assertEquals("Hazy and Stormy", summary.dominantWeather)
+    assertEquals(listOf("Hazy", "Stormy"), summary.commonWords)
+    assertNull(summary.brighterNote)
+  }
+
+  @Test
+  fun `summarizeTide reports evening pattern only when multi-day consistency guardrails hold`() {
+    val utc = ZoneId.of("UTC")
+    // 4 days with daytime (10:00) bright (8) and evening (19:00) cloudy (2) -> earns evening note
+    val consistentDays = listOf(
+      sampleEntry("d1", "2026-12-22T10:00:00Z", 8, "Warm", "Good coffee"),
+      sampleEntry("e1", "2026-12-22T19:00:00Z", 2, "Cloudy"),
+      sampleEntry("d2", "2026-12-23T11:00:00Z", 9, "Warm", "Walk outside"),
+      sampleEntry("e2", "2026-12-23T20:00:00Z", 1, "Cloudy"),
+      sampleEntry("d3", "2026-12-24T10:00:00Z", 9, "Warm", "Finished prototype"),
+      sampleEntry("e3", "2026-12-24T18:00:00Z", 2, "Cloudy"),
+      sampleEntry("d4", "2026-12-25T09:00:00Z", 7, "Clear"),
+      sampleEntry("e4", "2026-12-25T21:00:00Z", 1, "Stormy"),
+    )
+
+    val earned = TideMemory.summarizeTide(consistentDays, utc)
+    assertTrue(earned.headline.endsWith("Evening moments tended to be lower than earlier ones."))
+    // Tie at valence 9 breaks toward the most recent note ("Finished prototype")
+    assertEquals("Finished prototype", earned.brighterNote)
+    assertEquals("d3", earned.brighterNoteEntryId)
+    assertEquals("A bright moment, in your words", earned.brighterNoteLabel)
+
+    // Only 2 days -> does not claim an evening pattern
+    val tooFewDays = consistentDays.take(4)
+    val notEarned = TideMemory.summarizeTide(tooFewDays, utc)
+    assertFalse(notEarned.headline.contains("Evening moments"))
+  }
+
+  @Test
+  fun `summarizeTide labels notes neutrally when every moment is already bright`() {
+    val brightStretch = listOf(
+      sampleEntry("1", "2026-12-24T10:00:00Z", 8, "Warm", "Sunny porch"),
+      sampleEntry("2", "2026-12-25T10:00:00Z", 10, "Bright", "Kids opening presents"),
+    )
+
+    val summary = TideMemory.summarizeTide(brightStretch, ZoneId.of("UTC"))
+    assertEquals("Every moment in this stretch leaned toward brighter weather.", summary.headline)
+    assertEquals("Varied", summary.dominantWeather)
+    assertTrue(summary.commonWords.isEmpty())
+    assertEquals("Kids opening presents", summary.brighterNote)
+    assertEquals("From your notes", summary.brighterNoteLabel)
   }
 
   @Test

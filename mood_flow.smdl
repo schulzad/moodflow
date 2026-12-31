@@ -441,22 +441,35 @@ Module("MoodFlow") {
       }
 
       Function("summarize_tide") {
-        description: "Composes a brief, observational, non-evaluative weather summary over a slice of entries. Speaks in cadence and texture—never numeric averages, streaks, or prescriptions."
+        description: "Composes a brief, observational, non-evaluative weather summary over a slice of entries. Uses the final valence_score after refinement (< 5 cloudier, 5 middle/fine, > 5 brighter), surfaces tied common weather words cleanly, notes an evening shift only when backed by consistent multi-day evidence, and optionally quotes a note from a brighter moment—never showing numeric grades, percentages, streaks, or prescriptions."
         metaphor: "A quiet glance at how the sky moved this week."
         input_parameters: {
           entries: { type: "list[ObservationEntry]", description: "Chronological entries in the active reflection window.", required: true }
         }
         output_format: {
-          headline: "string — one calm observational sentence (e.g. 'Mostly still and fine, with a brief squall Tuesday evening.')",
-          dominant_weather: "string — recurring feel in plain words",
+          headline: "string — calm observational summary of the stretch plus an optional earned daytime-vs-evening timing note",
+          dominant_weather: "string — recurring weather word(s) with ties joined cleanly (or 'Varied' / 'Unlogged')",
+          common_words: "list[string] — top-tied recurring descriptors (empty when no descriptor repeats or > 3 tie)",
+          brighter_note: "string? — optional user whisper from a brighter moment (valence_score > 5), favoring highest valence then most recent",
+          brighter_note_entry_id: "string? — id of the quoted entry so tapping jumps to it in Mood history",
+          brighter_note_label: "string? — quiet context label ('A bright moment, in your words' or 'From your notes')",
           count: "integer — number of ripples noticed (informational only, never a target)"
         }
         implementation: |
-          if entries is empty:
-            return { headline: "The pond is quiet.", dominant_weather: "Uncharted", count: 0 }
-          identify the prevailing valence band and stillness band without computing or displaying a grade average
-          note any clear shift or contrast (for example, calmer mornings vs. stirred evenings, or a return to fine after a heavy spell)
-          never emit streak counts, missed-day reminders, percentages, or advice
+          filter valid entries and sort chronologically
+          if empty: return { headline: "No entries in this window yet.", dominant_weather: "Unlogged", common_words: [], count: 0 }
+          if single: return one-moment observational headline with weekday and day-part
+          bucket strictly by final valence_score:
+            lower    = valence_score < 5  (cloudier)
+            middle   = valence_score == 5 (explicit Fine center)
+            brighter = valence_score > 5  (brighter)
+          describe the stretch truthfully without letting scores of 4 or 6..7 masquerade as Fine
+          collect tied most-common weather words when max count >= 2 and <= 3 words tie
+          add an evening-vs-daytime (06:00..16:59 vs 17:00..23:59 local time) observation ONLY when:
+            daytime >= 4 on >= 3 distinct days, evening >= 4 on >= 3 distinct days,
+            |avg(evening) - avg(daytime)| >= 2.0, and >= 70% of >= 3 comparable days shift in the same direction
+          optionally pick the brightest non-empty whisper (valence_score > 5; ties broken toward most recent)
+          never emit streak counts, missed-day reminders, numeric breakdowns, percentages, or advice
         tags: ["reflection", "language", "non-judgmental"]
       }
 
