@@ -15,7 +15,7 @@ class MoodFlowWidgetStateTest {
     assertFalse(WidgetBannerState("id-1", null).hasUndoableEntry)
     assertFalse(WidgetBannerState(null, "Fine").hasUndoableEntry)
     assertFalse(WidgetBannerState("  ", "Fine").hasUndoableEntry)
-    assertTrue(WidgetBannerState("id-1", "Heavy").hasUndoableEntry)
+    assertTrue(WidgetBannerState("id-1", "Cloudy").hasUndoableEntry)
   }
 
   @Test

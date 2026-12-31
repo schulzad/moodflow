@@ -4,7 +4,7 @@ Seedscript module description language 2.3
 # Evolved from the v1 1D emoji prototype into a 2D Pond Weather model (valence × stillness),
 # an effortless 1-beat gesture grammar, and a quiet, non-gamified reflection view.
 Module("MoodFlow") {
-  description: "A minimalist, gesture-based emotional awareness app built around observation without judgment. Users touch one of three weather anchors (Heavy, Fine, Bright) to log immediately, or hold and glide across a 2D pond surface to refine both valence (±3) and stillness/energy (±3). Releasing lets the ripple settle into local memory, with a brief undo window and an optional one-line whisper note. Beneath the surface sits a quiet tide history—no streaks, no scores as grades, no red/green charts—where 'fine' is glassy calm, the healthy center of gravity."
+  description: "A minimalist, gesture-based emotional awareness app built around observation without judgment. Users touch one of three weather anchors (Cloudy, Fine, Bright) to log immediately, or hold and glide across a 2D pond surface to refine both valence (±3) and stillness/energy (±3). Releasing lets the ripple settle into local memory, with a brief undo window and an optional one-line whisper note. Beneath the surface sits a quiet tide history—no streaks, no scores as grades, no red/green charts—where 'fine' is glassy calm, the healthy center of gravity."
   metaphor: "A still pond reflecting the weather—sky and wind, light and chop—sometimes stormy, sometimes bright, sometimes restless, sometimes glassy, always returning to calm."
   version: "2.0"
   theme: {
@@ -17,7 +17,7 @@ Module("MoodFlow") {
   components: {
     Roots {
       Directive("/observe_mood") {
-        description: "Entry point for an observation. The user touches one of three base anchors, shown as Heavy, Fine, and Bright and stored as sad, fine, and happy. Releasing before the hold threshold commits immediately at neutral energy and zero offset; holding past the threshold transitions smoothly into /refine_weather."
+        description: "Entry point for an observation. The user touches one of three base anchors, shown as Cloudy, Fine, and Bright and stored as sad, fine, and happy. Releasing before the hold threshold commits immediately at neutral energy and zero offset; holding past the threshold transitions smoothly into /refine_weather."
         metaphor: "A first raindrop touches the pond."
         parameters: {
           base_mood: { type: "enum[sad, fine, happy]", description: "Initial weather anchor selected by the user.", required: true }
@@ -184,7 +184,7 @@ Module("MoodFlow") {
       }
 
       Function("name_the_weather") {
-        description: "Maps a 2D observation (including anchor provenance) to calm, non-judgmental observational language. Distinguishes overlapping valence scores by where the observer began (for example, sad +3 feels like 'heavy, lifting' while fine -2 feels like 'steady, leaning low') and folds in stillness/energy."
+        description: "Maps a 2D observation (including anchor provenance) to calm, non-judgmental observational language. Distinguishes overlapping valence scores by where the observer began (for example, sad +3 feels like 'cloudy, lifting' while fine -2 feels like 'steady, leaning low') and folds in stillness/energy."
         metaphor: "Naming the weather without arguing with it."
         input_parameters: {
           base_mood: { type: "enum[sad, fine, happy]", description: "Originating anchor.", required: true },
@@ -198,13 +198,13 @@ Module("MoodFlow") {
         implementation: |
           compute valence_score via apply_weather_offset(base_mood, valence_offset, energy_offset)
           when valence_offset == 0 and energy_offset == 0 (plain 1-tap):
-            sad   -> "Heavy"
+            sad   -> "Cloudy"
             fine  -> "Fine"
             happy -> "Bright"
           otherwise when energy_offset is near calm (-1..1):
             valence_score < 0  -> "Stormy"
-            0..2               -> "Heavy"
-            3..4               -> "Clouded"
+            0..2               -> "Cloudy"
+            3..4               -> "Hazy"
             5                  -> "Fine"
             6..7               -> "Clear"
             8..9               -> "Warm"
@@ -610,11 +610,21 @@ Module("MoodFlow") {
         themes/rewards gated behind usage counts.
       - Provenance is preserved: every observation stores (base_mood, valence_offset,
         energy_offset) alongside valence_score so overlapping totals never erase how the
-        moment actually felt (sad +3 is heavy lifting; fine -2 is steady leaning low).
+        moment actually felt (sad +3 is cloudy, lifting; fine -2 is steady leaning low).
       - Effortless forgiveness: a quick tap must actually log (fixing the v1 dead-tap gap),
         and every committed ripple can be undone from the settle strip so speed never feels risky.
       - At most one ask: after a save the strip offers one skippable note prompt at most, and none
         when energy is low on the sad-to-fine side. Ignoring it has no consequence.
+      - Observation integrity ("An unobserved pond has unknown weather"):
+        missing_observation = unknown; neutral_observation = explicit; inferred_observation = prohibited.
+        Absence never implies failure, implies neutrality, or requires explanation.
+        Streaks, missed-day penalties, completion targets, and retroactive fill pressure are prohibited.
+        History visualizations must never interpolate a connecting curve across unobserved multi-hour
+        gaps (> 18 hours between consecutive observations); unobserved periods remain visibly open
+        and unknown.
+      - Constant observation complexity: the complexity of reflection may grow, while the complexity
+        of observation must remain constant. Opening MoodFlow and recording a moment stays a single
+        continuous gesture with zero extra primary-screen controls.
       - Local-first ownership: observations stay on the observer's device in mood_history by
         default and can always be exported in full as JSON or CSV.
       - Backward-compatible memory: v1 records ({ id, timestamp, score, mood }) with
@@ -622,7 +632,7 @@ Module("MoodFlow") {
 
     gesture_grammar: |
       The interaction is a single continuous beat, never a form:
-      1. Idle: the pond sits still with three subtle weather anchors (Heavy, Fine, Bright) and a
+      1. Idle: the pond sits still with three subtle weather anchors (Cloudy, Fine, Bright) and a
          quiet affordance to peek beneath the surface.
       2. Quick tap (< 200ms release, minimal travel < 14px): immediately commits (base_mood, 0, 0).
          A calm ring expands across the water, names the weather softly, and exposes a quiet
@@ -651,7 +661,7 @@ Module("MoodFlow") {
 
       - Mood is checked before energy so Peaceful and Buzzing are savored, not told to rest or
         calm down.
-      - Quick taps always store energy 0, so a tapped Heavy or Fine gets the plain note prompt.
+      - Quick taps always store energy 0, so a tapped Cloudy or Fine gets the plain note prompt.
       - The strip never times out. It closes with its close button or Escape, after Undo or a saved
         note, or when another observation starts.
       - One name per spot: the descriptor is the only mood name shown, and energy always reads Low,
@@ -699,12 +709,22 @@ Module("MoodFlow") {
         currently active theme.
 
     reflection_design: |
-      Tapping the quiet surface pill ('Beneath the surface') reveals the reflection sheet
-      without ever colliding with vertical 2D dragging:
-      - Tide ribbon: a calm horizontal band of past observations where color reads
-        sky/valence and subtle wave contour reads wind/energy, spaced honestly across time.
-      - Whisper peek: tapping any ripple in the tide reveals its descriptor, time, energy, and
-        whisper note (with inline edit or quiet removal).
+      Tapping the quiet surface pill ('Mood history' / 'Beneath the surface') reveals the
+      reflection sheet without ever colliding with vertical 2D dragging:
+      - Broken-gap tide ribbon: a calm horizontal band of individual observations where color
+        reads sky/valence and vertical contour reads wind/energy, preserving intraday shifts
+        without averaging a day. Whenever consecutive observations are separated by more than
+        18 hours, the ribbon breaks into discrete observed segments with an open unobserved gap
+        so unknown periods are never fabricated as continuous weather.
+      - Weather Replay (inside reflection only): tapping 'Replay on pond' (when 2+ entries exist)
+        lifts the history sheet away to reveal the full unobstructed PondCanvas while a compact
+        bottom scrubber dock lets the observer drag horizontally across the broken-gap tide,
+        step with Previous/Next or arrow keys, or gently auto-play recorded moments. Over each
+        observed moment the pond morphs to its recorded weather and displays the descriptor,
+        timestamp, energy, and optional whisper; over an unobserved gap the pond dims into calm
+        mist and reads 'Unobserved · Unknown weather' without guilt or inferred states.
+      - Whisper peek: tapping or scrubbing any ripple in the tide reveals its descriptor, time,
+        energy, and whisper note (with inline edit or quiet removal).
       - Weather note: one plain observational sentence from summarize_tide describing the
         window's cadence without evaluating it.
       - Export: an unobtrusive local JSON/CSV export button tucked at the bottom edge.
@@ -772,6 +792,15 @@ Module("MoodFlow") {
         or happy, so earlier versions keep working with the same data.
       - A plain tap always shows its anchor's current name, including taps saved as Sad or Happy.
 
+    decided_with_the_user_2026_12_31: |
+      Anchor names refined to Cloudy, Fine, and Bright:
+      - Replaced Heavy with Cloudy so the three anchors form a cohesive sky-weather triad without
+        conflating unpleasant moods with low energy.
+      - Aligned the calm band (0..2 -> Cloudy, 3..4 -> Hazy) so gliding brighter flows monotonically:
+        Stormy -> Cloudy -> Hazy -> Fine -> Clear -> Warm -> Bright -> Radiant.
+      - Stored wire values remain sad, fine, and happy; plain taps saved as Sad or Heavy automatically
+        display as Cloudy while adjusted entries keep their recorded descriptor.
+
     android_native_design: |
       Native Android companion architecture (android/) honoring every SMDL 2.3 invariant:
       - Slice 1 (Core Compose Pond App, local-first):
@@ -788,7 +817,7 @@ Module("MoodFlow") {
            horizontal silk reflection bands, wind shimmer glints when energy > 0, ambient water
            drops, triple-ring settle bloom, and the single 8-second guided breath ring (respecting
            reduced-motion / animator duration scale).
-        4. Tactile 1-beat gesture grammar: Compose pointerInput on Heavy, Fine, and Bright medallions
+        4. Tactile 1-beat gesture grammar: Compose pointerInput on Cloudy, Fine, and Bright medallions
            (200ms hold or 14dp drag awakens the 2D compass; 28dp detents across -3..+3 valence and
            energy; outer cancel rim lets the observation pass unsaved). Paired with native Android
            HapticFeedbackConstants (LONG_PRESS on compass wake, CLOCK_TICK / SEGMENT_FREQUENT_TICK
@@ -799,7 +828,7 @@ Module("MoodFlow") {
            atmospheric tide ribbon, whisper editor, sample week seeder, Appearance & Data sheet,
            and Android Share Sheet JSON/CSV export.
       - Slice 2A (Implemented — Android-native entry points):
-        - Jetpack Glance 4x2 home screen widget (1-tap Heavy / Fine / Bright + quiet Undo, zero streaks or counts).
+        - Jetpack Glance 4x2 home screen widget (1-tap Cloudy / Fine / Bright + quiet Undo, zero streaks or counts).
         - Quick Settings TileService launching a translucent capture sheet over any app.
       - Slice 2B (Implemented — Optional Cloud Sync):
         - Optional Android Credential Manager + Firebase Auth (Google Sign-In) + offline-first

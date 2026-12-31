@@ -21,7 +21,8 @@ class ObservationEntityTest {
 
   @Test
   fun `plain taps saved under old names read back with the current ones`() {
-    assertEquals("Heavy", reload("sad", 0, savedAs = "Sad").descriptor)
+    assertEquals("Cloudy", reload("sad", 0, savedAs = "Sad").descriptor)
+    assertEquals("Cloudy", reload("sad", 0, savedAs = "Heavy").descriptor)
     assertEquals("Fine", reload("fine", 0, savedAs = "Fine").descriptor)
     assertEquals("Bright", reload("happy", 0, savedAs = "Happy").descriptor)
   }

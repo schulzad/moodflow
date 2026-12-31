@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -66,6 +67,7 @@ import run.cloud.moodflow.domain.BaseMood
 import run.cloud.moodflow.domain.PondTheme
 import run.cloud.moodflow.domain.SettleTier
 import run.cloud.moodflow.domain.TideMemory
+import run.cloud.moodflow.domain.TimelineSample
 import run.cloud.moodflow.domain.WeatherEngine
 import run.cloud.moodflow.ui.theme.LocalPondTokens
 
@@ -116,6 +118,9 @@ fun MoodFlowScreen(
   var adjustSheetMood by remember { mutableStateOf<BaseMood?>(null) }
   var reflectionOpen by remember { mutableStateOf(false) }
   var appearanceOpen by remember { mutableStateOf(false) }
+  var replayOpen by remember { mutableStateOf(false) }
+  var replayInitialEntryId by remember { mutableStateOf<String?>(null) }
+  var replaySample by remember { mutableStateOf<TimelineSample?>(null) }
   var viewportSize by remember { mutableStateOf(IntSize.Zero) }
   val anchorCenters = remember { mutableStateMapOf<BaseMood, Offset>() }
 
@@ -129,12 +134,40 @@ fun MoodFlowScreen(
     TideMemory.filterWindow(allEntries, windowDays)
   }
 
-  val modalsOpen = reflectionOpen || appearanceOpen || adjustSheetMood != null
+  val replayWindowLabel = remember(windowDays) {
+    when (windowDays) {
+      null -> "All history"
+      else -> "Last $windowDays days"
+    }
+  }
 
-  val activeSurface = remember(liveRefine, settled, resolvedTheme) {
+  LaunchedEffect(replayOpen, windowedEntries.isEmpty()) {
+    if (replayOpen && windowedEntries.isEmpty()) {
+      replayOpen = false
+      replaySample = null
+    }
+  }
+
+  val modalsOpen = reflectionOpen || appearanceOpen || adjustSheetMood != null || replayOpen
+  val pondDimmed = liveRefine?.beyondRim == true ||
+    reflectionOpen ||
+    appearanceOpen ||
+    adjustSheetMood != null ||
+    (replayOpen && replaySample is TimelineSample.Unobserved)
+
+  val activeSurface = remember(liveRefine, settled, replayOpen, replaySample, resolvedTheme) {
     val live = liveRefine
     val banner = settled
+    val sample = replaySample
     when {
+      replayOpen && sample != null -> when (sample) {
+        is TimelineSample.Observed -> WeatherEngine.derivePondSurface(
+          sample.point.entry.valenceScore,
+          sample.point.entry.energyOffset,
+          resolvedTheme,
+        )
+        is TimelineSample.Unobserved -> WeatherEngine.derivePondSurface(5, 0, resolvedTheme)
+      }
       live != null -> if (live.beyondRim) {
         WeatherEngine.derivePondSurface(5, 0, resolvedTheme)
       } else {
@@ -215,20 +248,21 @@ fun MoodFlowScreen(
     PondCanvas(
       surface = activeSurface,
       controller = pondController,
-      dimmed = liveRefine?.beyondRim == true || modalsOpen,
+      dimmed = pondDimmed,
       reducedMotion = reducedMotion,
     )
 
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .statusBarsPadding()
-        .navigationBarsPadding()
-        .imePadding()
-        .padding(horizontal = 20.dp),
-      verticalArrangement = Arrangement.SpaceBetween,
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    if (!replayOpen) {
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .statusBarsPadding()
+          .navigationBarsPadding()
+          .imePadding()
+          .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
       // Top Bar
       Row(
         modifier = Modifier
@@ -510,6 +544,7 @@ fun MoodFlowScreen(
           }
         }
       }
+      }
     }
 
     // 2D Refinement Compass Overlay + Live Heading positioned cleanly above the ring
@@ -605,6 +640,15 @@ fun MoodFlowScreen(
         importStatus = importStatus,
         onDismissImportStatus = viewModel::clearImportStatus,
         onWindowChange = viewModel::setWindowDays,
+        onStartReplay = { initialEntryId ->
+          pondController.stopBreath()
+          viewModel.dismissSettled()
+          viewModel.clearImportStatus()
+          reflectionOpen = false
+          replayInitialEntryId = initialEntryId
+          replaySample = null
+          replayOpen = true
+        },
         onAttachWhisper = viewModel::attachWhisperInHistory,
         onDeleteEntry = viewModel::deleteEntryInHistory,
         onSeedSample = viewModel::seedSampleWeek,
@@ -623,6 +667,27 @@ fun MoodFlowScreen(
         onDismiss = {
           viewModel.clearImportStatus()
           reflectionOpen = false
+        },
+      )
+    }
+
+    // Full-screen Pond Weather Replay overlay (invoked from Mood history)
+    if (replayOpen && windowedEntries.isNotEmpty()) {
+      WeatherReplayOverlay(
+        theme = resolvedTheme,
+        entries = windowedEntries,
+        windowLabel = replayWindowLabel,
+        initialEntryId = replayInitialEntryId,
+        reducedMotion = reducedMotion,
+        onSampleChange = { replaySample = it },
+        onBackToHistory = {
+          replayOpen = false
+          replaySample = null
+          reflectionOpen = true
+        },
+        onClose = {
+          replayOpen = false
+          replaySample = null
         },
       )
     }

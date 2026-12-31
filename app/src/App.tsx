@@ -44,6 +44,8 @@ import {
 import { ThemeCycleButton } from './components/ThemeControls';
 import { usePondTheme } from './lib/theme';
 import { BeneathTheSurface } from './components/BeneathTheSurface';
+import { WeatherReplayOverlay } from './components/WeatherReplayOverlay';
+import { type TimelineSample } from './lib/tide-timeline';
 import {
   PrivacyAndDataModal,
   type TrustTab,
@@ -88,6 +90,9 @@ export function App() {
   const [whisperDraft, setWhisperDraft] = useState('');
   const [breathPhase, setBreathPhase] = useState<BreathPhase>('idle');
   const [reflectionOpen, setReflectionOpen] = useState(false);
+  const [replayOpen, setReplayOpen] = useState(false);
+  const [replayInitialEntryId, setReplayInitialEntryId] = useState<string | null>(null);
+  const [replaySample, setReplaySample] = useState<TimelineSample | null>(null);
   const [trustModalOpen, setTrustModalOpen] = useState(false);
   const [trustModalTab, setTrustModalTab] = useState<TrustTab>('data');
   const [windowDays, setWindowDays] = useState<number | null>(14);
@@ -187,6 +192,17 @@ export function App() {
   }, []);
 
   const activeSurface = useMemo(() => {
+    if (replayOpen && replaySample) {
+      if (replaySample.kind === 'unobserved') {
+        return derive_pond_surface(5, 0, theme);
+      }
+      return derive_pond_surface(
+        replaySample.point.entry.valence_score,
+        replaySample.point.entry.energy_offset,
+        theme,
+      );
+    }
+
     if (liveRefine) {
       if (liveRefine.beyond_rim) {
         return derive_pond_surface(5, 0, theme);
@@ -214,7 +230,7 @@ export function App() {
     }
 
     return derive_pond_surface(5, 0, theme);
-  }, [liveRefine, settled, hoveredMood, theme]);
+  }, [replayOpen, replaySample, liveRefine, settled, hoveredMood, theme]);
 
   const headerDisplay = useMemo(() => {
     if (liveRefine) {
@@ -530,7 +546,12 @@ export function App() {
   const externalFallbackUrl =
     authNotice?.standaloneUrl || (isEmbeddedPreview() ? getStandaloneUrl() : null);
 
-  const modalsOpen = reflectionOpen || trustModalOpen;
+  const modalsOpen = reflectionOpen || trustModalOpen || replayOpen;
+  const pondDimmed =
+    Boolean(liveRefine?.beyond_rim) ||
+    reflectionOpen ||
+    trustModalOpen ||
+    (replayOpen && replaySample?.kind === 'unobserved');
 
   useEffect(() => {
     if (!settled || modalsOpen) return;
@@ -593,9 +614,11 @@ export function App() {
       <PondCanvas
         ref={pondRef}
         surface={activeSurface}
-        dimmed={Boolean(liveRefine?.beyond_rim) || modalsOpen}
+        dimmed={pondDimmed}
       />
 
+      {!replayOpen && (
+      <>
       {/* Accessible Top Bar (WCAG >= 38px touch target & strong contrast) */}
       <header className="relative z-20 pt-5 sm:pt-7 [@media(max-height:480px)]:pt-3 px-5 sm:px-6 flex items-center justify-between gap-3">
         <span
@@ -918,6 +941,8 @@ export function App() {
           </a>
         </nav>
       </footer>
+      </>
+      )}
 
       {/* Mood History Drawer */}
       <BeneathTheSurface
@@ -929,6 +954,11 @@ export function App() {
         windowDays={windowDays}
         onWindowChange={setWindowDays}
         onClose={() => setReflectionOpen(false)}
+        onStartReplay={(initialEntryId) => {
+          setReflectionOpen(false);
+          setReplayInitialEntryId(initialEntryId);
+          setReplayOpen(true);
+        }}
         onSignIn={async () => {
           await handleSignIn();
         }}
@@ -942,6 +972,25 @@ export function App() {
         onImportFile={handleImportFile}
         seeding={seeding}
         externalBrowserUrl={externalFallbackUrl}
+      />
+
+      {/* Full-Screen Pond Weather Replay */}
+      <WeatherReplayOverlay
+        open={replayOpen}
+        theme={theme}
+        entries={windowedEntries}
+        windowLabel={windowDays == null ? 'All history' : `Last ${windowDays} days`}
+        initialEntryId={replayInitialEntryId}
+        onSampleChange={setReplaySample}
+        onBackToHistory={() => {
+          setReplayOpen(false);
+          setReplaySample(null);
+          setReflectionOpen(true);
+        }}
+        onClose={() => {
+          setReplayOpen(false);
+          setReplaySample(null);
+        }}
       />
 
       {/* Privacy, Terms & Data Control Modal */}

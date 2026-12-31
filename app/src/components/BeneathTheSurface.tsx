@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useEffect } from 'react';
+import { useMemo, useRef, useState, useEffect, useCallback } from 'react';
 import type { User } from 'firebase/auth';
 import {
   type ObservationEntry,
@@ -14,6 +14,13 @@ import {
   summarize_tide,
   type ImportResult,
 } from '../lib/memory';
+import {
+  type TideGap,
+  buildSegmentSvgPaths,
+  buildTideTimeline,
+  formatGapRange,
+  sampleTimelineAt,
+} from '../lib/tide-timeline';
 import { useDialogFocus } from '../lib/use-dialog-focus';
 import type { TrustTab } from './PrivacyAndDataModal';
 
@@ -26,6 +33,7 @@ interface BeneathTheSurfaceProps {
   windowDays: number | null;
   onWindowChange: (days: number | null) => void;
   onClose: () => void;
+  onStartReplay: (initialEntryId: string | null) => void;
   onSignIn: () => Promise<void>;
   onOpenTrustModal: (tab: TrustTab) => void;
   onAttachWhisper: (entryId: string, whisper: string) => Promise<void>;
@@ -42,6 +50,13 @@ const WINDOWS: Array<{ label: string; days: number | null }> = [
   { label: '30 days', days: 30 },
   { label: 'All', days: null },
 ];
+
+const RIBBON_SVG_WIDTH = 640;
+const RIBBON_PAD_X = 28;
+const RIBBON_MID_Y = 74;
+const RIBBON_BOTTOM_Y = 132;
+const RIBBON_SPAN_X = RIBBON_SVG_WIDTH - RIBBON_PAD_X * 2;
+const RIBBON_ENERGY_STEP_Y = 12;
 
 function formatMoment(iso: string): string {
   const d = new Date(iso);
@@ -88,6 +103,7 @@ export function BeneathTheSurface({
   windowDays,
   onWindowChange,
   onClose,
+  onStartReplay,
   onSignIn,
   onOpenTrustModal,
   onAttachWhisper,
@@ -99,15 +115,19 @@ export function BeneathTheSurface({
 }: BeneathTheSurfaceProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const ribbonSvgRef = useRef<SVGSVGElement | null>(null);
+  const ribbonDraggingRef = useRef(false);
   useDialogFocus(dialogRef, open);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedGap, setSelectedGap] = useState<TideGap | null>(null);
   const [draftsById, setDraftsById] = useState<Record<string, string>>({});
   const [savedToastId, setSavedToastId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
 
   const summary = useMemo(() => summarize_tide(entries), [entries]);
+  const timeline = useMemo(() => buildTideTimeline(entries), [entries]);
 
   const effectiveSelectedId = useMemo(() => {
     if (entries.length === 0) return null;
@@ -115,9 +135,18 @@ export function BeneathTheSurface({
     return entries[entries.length - 1].id;
   }, [entries, selectedId]);
 
+  const activeGap = useMemo(() => {
+    if (!selectedGap) return null;
+    return (
+      timeline.gaps.find(
+        (g) => g.startIso === selectedGap.startIso && g.endIso === selectedGap.endIso,
+      ) ?? null
+    );
+  }, [selectedGap, timeline.gaps]);
+
   const selectedEntry = useMemo(
-    () => entries.find((e) => e.id === effectiveSelectedId) ?? null,
-    [entries, effectiveSelectedId],
+    () => (activeGap ? null : (entries.find((e) => e.id === effectiveSelectedId) ?? null)),
+    [activeGap, entries, effectiveSelectedId],
   );
 
   const draftWhisper = selectedEntry
@@ -128,6 +157,7 @@ export function BeneathTheSurface({
   useEffect(() => {
     if (!open) return;
     setImportStatus(null);
+    setSelectedGap(null);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -135,62 +165,52 @@ export function BeneathTheSurface({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  const tidePoints = useMemo(() => {
-    if (entries.length === 0) return [];
-    const svgWidth = 640;
-    const padX = 28;
-    const midY = 74;
-    const spanX = svgWidth - padX * 2;
+  const toX = useCallback((normX: number) => RIBBON_PAD_X + normX * RIBBON_SPAN_X, []);
+  const toY = useCallback(
+    (energyOffset: number) => RIBBON_MID_Y - energyOffset * RIBBON_ENERGY_STEP_Y,
+    [],
+  );
 
-    const times = entries.map((e) => new Date(e.timestamp).getTime());
-    const minT = times[0];
-    const maxT = times[times.length - 1];
-    const rangeT = maxT - minT;
+  const tidePoints = useMemo(
+    () =>
+      timeline.points.map((pt) => ({
+        ...pt,
+        x: toX(pt.normX),
+        y: toY(pt.entry.energy_offset),
+        surface: derive_pond_surface(pt.entry.valence_score, pt.entry.energy_offset, theme),
+      })),
+    [timeline.points, toX, toY, theme],
+  );
 
-    return entries.map((entry, idx) => {
-      let x: number;
-      if (entries.length === 1) {
-        x = svgWidth / 2;
-      } else if (rangeT < 60_000) {
-        x = padX + (idx / (entries.length - 1)) * spanX;
+  const renderedSegments = useMemo(
+    () =>
+      timeline.segments.map((seg, idx) => ({
+        idx,
+        points: seg,
+        paths: buildSegmentSvgPaths(seg, toX, toY, RIBBON_BOTTOM_Y),
+      })),
+    [timeline.segments, toX, toY],
+  );
+
+  const scrubRibbonAtClientX = useCallback(
+    (clientX: number) => {
+      const svg = ribbonSvgRef.current;
+      if (!svg || timeline.points.length === 0) return;
+      const rect = svg.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const svgX = ((clientX - rect.left) / rect.width) * RIBBON_SVG_WIDTH;
+      const normX = Math.max(0, Math.min(1, (svgX - RIBBON_PAD_X) / RIBBON_SPAN_X));
+      const sampled = sampleTimelineAt(timeline, normX);
+      if (!sampled) return;
+      if (sampled.kind === 'unobserved') {
+        setSelectedGap(sampled.gap);
       } else {
-        const timeRatio = (times[idx] - minT) / rangeT;
-        const idxRatio = idx / (entries.length - 1);
-        x = padX + (timeRatio * 0.72 + idxRatio * 0.28) * spanX;
+        setSelectedGap(null);
+        setSelectedId(sampled.point.entry.id);
       }
-
-      const y = midY - entry.energy_offset * 12;
-      const surface = derive_pond_surface(entry.valence_score, entry.energy_offset, theme);
-
-      return { entry, x, y, surface };
-    });
-  }, [entries, theme]);
-
-  const smoothPath = useMemo(() => {
-    if (tidePoints.length === 0) return '';
-    if (tidePoints.length === 1) {
-      const p = tidePoints[0];
-      return `M 20 ${p.y} L 620 ${p.y}`;
-    }
-    let d = `M ${tidePoints[0].x.toFixed(1)} ${tidePoints[0].y.toFixed(1)}`;
-    for (let i = 0; i < tidePoints.length - 1; i++) {
-      const p0 = tidePoints[i];
-      const p1 = tidePoints[i + 1];
-      const cx = (p0.x + p1.x) / 2;
-      d += ` C ${cx.toFixed(1)} ${p0.y.toFixed(1)}, ${cx.toFixed(1)} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
-    }
-    return d;
-  }, [tidePoints]);
-
-  const areaPath = useMemo(() => {
-    if (!smoothPath || tidePoints.length === 0) return '';
-    const first = tidePoints[0];
-    const last = tidePoints[tidePoints.length - 1];
-    if (tidePoints.length === 1) {
-      return `${smoothPath} L 620 132 L 20 132 Z`;
-    }
-    return `${smoothPath} L ${last.x.toFixed(1)} 132 L ${first.x.toFixed(1)} 132 Z`;
-  }, [smoothPath, tidePoints]);
+    },
+    [timeline],
+  );
 
   if (!open) return null;
 
@@ -420,73 +440,166 @@ export function BeneathTheSurface({
           ) : (
             <>
               {/* Mood & Energy Timeline */}
-              <div className="rounded-2xl border border-tint/12 bg-well/40 px-3 pt-4 pb-3 space-y-2">
-                <div
-                  className={`flex items-center gap-2 px-2 text-xs text-ink-soft/70 ${
-                    dayLabels.length === 1 ? 'justify-center' : 'justify-between'
-                  }`}
-                >
-                  {dayLabels.map((label) => (
-                    <span key={label}>{label}</span>
-                  ))}
+              <div className="rounded-2xl border border-tint/12 bg-well/40 px-3 pt-3.5 pb-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 px-2">
+                  <div
+                    className={`flex items-center gap-2 text-xs text-ink-soft/70 flex-1 ${
+                      dayLabels.length === 1 ? 'justify-start' : 'justify-between'
+                    }`}
+                  >
+                    {dayLabels.map((label) => (
+                      <span key={label}>{label}</span>
+                    ))}
+                  </div>
+                  {entries.length >= 2 && (
+                    <button
+                      id="start-weather-replay"
+                      type="button"
+                      onClick={() => onStartReplay(effectiveSelectedId)}
+                      className="min-h-[34px] px-3 py-1 rounded-full text-xs font-medium text-ink-strong bg-tint/14 hover:bg-tint/24 border border-tint/24 transition-colors shrink-0"
+                    >
+                      Replay on pond
+                    </button>
+                  )}
                 </div>
 
                 <svg
-                  viewBox="0 0 640 144"
-                  className="w-full h-36 overflow-visible"
+                  ref={ribbonSvgRef}
+                  viewBox={`0 0 ${RIBBON_SVG_WIDTH} 144`}
+                  className="w-full h-36 overflow-visible touch-none select-none cursor-ew-resize"
                   role="img"
-                  aria-label="Mood and energy timeline of logged entries"
+                  aria-label="Mood and energy timeline of logged entries with open breaks across unobserved periods"
+                  onPointerDown={(e) => {
+                    ribbonDraggingRef.current = true;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    scrubRibbonAtClientX(e.clientX);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!ribbonDraggingRef.current) return;
+                    scrubRibbonAtClientX(e.clientX);
+                  }}
+                  onPointerUp={(e) => {
+                    ribbonDraggingRef.current = false;
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    ribbonDraggingRef.current = false;
+                  }}
                 >
                   <defs>
-                    <linearGradient id="tide-stroke-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-                      {tidePoints.map((pt, i) => {
-                        const pct =
-                          tidePoints.length === 1
-                            ? 50
-                            : (i / (tidePoints.length - 1)) * 100;
-                        return (
-                          <stop
-                            key={pt.entry.id}
-                            offset={`${pct.toFixed(1)}%`}
-                            stopColor={pt.surface.shimmer_tone}
-                          />
-                        );
-                      })}
-                    </linearGradient>
                     <linearGradient id="tide-fill-grad" x1="0%" y1="0%" x2="0%" y2="100%">
                       <stop offset="0%" stopColor="rgb(var(--tide-fill) / 0.24)" />
                       <stop offset="100%" stopColor="rgb(var(--tide-fill) / 0)" />
                     </linearGradient>
+                    {renderedSegments.map(({ idx, points }) =>
+                      points.length >= 2 ? (
+                        <linearGradient
+                          key={`tide-seg-grad-${idx}`}
+                          id={`tide-seg-grad-${idx}`}
+                          gradientUnits="userSpaceOnUse"
+                          x1={toX(points[0].normX)}
+                          y1="0"
+                          x2={toX(points[points.length - 1].normX)}
+                          y2="0"
+                        >
+                          {points.map((pt, i) => {
+                            const surf = derive_pond_surface(
+                              pt.entry.valence_score,
+                              pt.entry.energy_offset,
+                              theme,
+                            );
+                            const pct = (i / (points.length - 1)) * 100;
+                            return (
+                              <stop
+                                key={pt.entry.id}
+                                offset={`${pct.toFixed(1)}%`}
+                                stopColor={surf.shimmer_tone}
+                              />
+                            );
+                          })}
+                        </linearGradient>
+                      ) : null,
+                    )}
                   </defs>
 
                   <line
                     x1="20"
-                    y1="74"
+                    y1={RIBBON_MID_Y}
                     x2="620"
-                    y2="74"
+                    y2={RIBBON_MID_Y}
                     stroke="rgb(var(--tint) / 0.16)"
                     strokeDasharray="3 5"
                   />
 
-                  <path d={areaPath} fill="url(#tide-fill-grad)" />
+                  {/* Quiet visual break across unobserved periods (> 18h) */}
+                  {timeline.gaps.map((gap) => {
+                    const x1 = toX(gap.startNormX);
+                    const x2 = toX(gap.endNormX);
+                    const isGapSelected =
+                      activeGap !== null &&
+                      activeGap.startIso === gap.startIso &&
+                      activeGap.endIso === gap.endIso;
+                    return (
+                      <g key={`tide-gap-${gap.index}`}>
+                        <rect
+                          x={x1}
+                          y="14"
+                          width={Math.max(0, x2 - x1)}
+                          height={RIBBON_BOTTOM_Y - 14}
+                          rx="6"
+                          fill={
+                            isGapSelected
+                              ? 'rgb(var(--tint) / 0.11)'
+                              : 'rgb(var(--tint) / 0.035)'
+                          }
+                        />
+                        <line
+                          x1={x1 + 6}
+                          y1={RIBBON_MID_Y}
+                          x2={Math.max(x1 + 6, x2 - 6)}
+                          y2={RIBBON_MID_Y}
+                          stroke={
+                            isGapSelected
+                              ? 'rgb(var(--ink-soft) / 0.50)'
+                              : 'rgb(var(--ink-soft) / 0.22)'
+                          }
+                          strokeWidth="1.2"
+                          strokeDasharray="2 7"
+                        />
+                      </g>
+                    );
+                  })}
 
-                  <path
-                    d={smoothPath}
-                    fill="none"
-                    stroke="url(#tide-stroke-grad)"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                  />
+                  {/* Discrete observed segments — never bridging across unobserved gaps */}
+                  {renderedSegments.map(({ idx, paths }) =>
+                    paths.strokePath ? (
+                      <g key={`tide-seg-${idx}`}>
+                        <path d={paths.areaPath} fill="url(#tide-fill-grad)" />
+                        <path
+                          d={paths.strokePath}
+                          fill="none"
+                          stroke={`url(#tide-seg-grad-${idx})`}
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                        />
+                      </g>
+                    ) : null,
+                  )}
 
                   {tidePoints.map((pt) => {
-                    const isSelected = pt.entry.id === effectiveSelectedId;
+                    const isSelected = !activeGap && pt.entry.id === effectiveSelectedId;
                     const hasWhisper = Boolean(pt.entry.whisper);
 
                     return (
                       <g
                         key={pt.entry.id}
                         transform={`translate(${pt.x}, ${pt.y})`}
-                        onClick={() => setSelectedId(pt.entry.id)}
+                        onClick={() => {
+                          setSelectedGap(null);
+                          setSelectedId(pt.entry.id);
+                        }}
                         className="cursor-pointer"
                       >
                         {/* Generous invisible hit circle for mobile taps */}
@@ -522,76 +635,94 @@ export function BeneathTheSurface({
                 </svg>
 
                 <p className="text-center text-xs text-ink-soft/70">
-                  Color shows mood · height shows energy
+                  {timeline.gaps.length > 0
+                    ? 'Color shows mood · height shows energy · breaks mark unobserved time'
+                    : 'Color shows mood · height shows energy'}
                 </p>
               </div>
 
-              {/* Selected Entry Detail & Note Editor */}
-              {selectedEntry && (
-                <div className="rounded-2xl border border-tint/14 bg-tint/[0.05] p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <span
-                        className="w-3.5 h-3.5 rounded-full shrink-0 border border-ink-strong/30"
-                        style={{
-                          backgroundColor: derive_pond_surface(
-                            selectedEntry.valence_score,
-                            selectedEntry.energy_offset,
-                            theme,
-                          ).shimmer_tone,
-                        }}
-                      />
-                      <div>
-                        <div className="flex items-baseline gap-2 flex-wrap">
-                          <span className="font-serif-pond text-lg text-ink">
-                            {selectedEntry.descriptor}
-                          </span>
+              {/* Selected Gap (Unobserved) OR Selected Entry Detail & Note Editor */}
+              {activeGap ? (
+                <div
+                  role="status"
+                  className="rounded-2xl border border-tint/14 bg-tint/[0.045] p-4 space-y-1.5"
+                >
+                  <p className="font-serif-pond italic text-lg text-ink-soft/90">
+                    Unobserved · Unknown weather
+                  </p>
+                  <p className="text-xs text-ink-soft/75 leading-relaxed">
+                    {formatGapRange(activeGap.startIso, activeGap.endIso)} — no entries recorded
+                    during this stretch. MoodFlow leaves unobserved time open rather than assuming
+                    or averaging across it.
+                  </p>
+                </div>
+              ) : (
+                selectedEntry && (
+                  <div className="rounded-2xl border border-tint/14 bg-tint/[0.05] p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <span
+                          className="w-3.5 h-3.5 rounded-full shrink-0 border border-ink-strong/30"
+                          style={{
+                            backgroundColor: derive_pond_surface(
+                              selectedEntry.valence_score,
+                              selectedEntry.energy_offset,
+                              theme,
+                            ).shimmer_tone,
+                          }}
+                        />
+                        <div>
+                          <div className="flex items-baseline gap-2 flex-wrap">
+                            <span className="font-serif-pond text-lg text-ink">
+                              {selectedEntry.descriptor}
+                            </span>
+                          </div>
+                          <p className="text-xs text-ink-soft/70 mt-0.5">
+                            {formatMoment(selectedEntry.timestamp)} · Energy:{' '}
+                            {getEnergyLabel(selectedEntry.energy_offset)}
+                          </p>
                         </div>
-                        <p className="text-xs text-ink-soft/70 mt-0.5">
-                          {formatMoment(selectedEntry.timestamp)} · Energy:{' '}
-                          {getEnergyLabel(selectedEntry.energy_offset)}
-                        </p>
                       </div>
+
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => void handleRemove(selectedEntry.id)}
+                        className="min-h-[36px] px-3 py-1 rounded-full text-xs text-ink-soft/75 hover:text-ink-strong hover:bg-tint/10 transition-colors disabled:opacity-50"
+                      >
+                        Delete
+                      </button>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() => void handleRemove(selectedEntry.id)}
-                      className="min-h-[36px] px-3 py-1 rounded-full text-xs text-ink-soft/75 hover:text-ink-strong hover:bg-tint/10 transition-colors disabled:opacity-50"
+                    <form
+                      onSubmit={(e) => void handleSaveWhisper(e)}
+                      className="flex items-center gap-2"
                     >
-                      Delete
-                    </button>
+                      <input
+                        type="text"
+                        aria-label="Note for selected mood entry"
+                        value={draftWhisper}
+                        maxLength={WHISPER_MAX_CHARS}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDraftsById((prev) => ({
+                            ...prev,
+                            [selectedEntry.id]: val,
+                          }));
+                        }}
+                        placeholder="Add a short note about this moment…"
+                        className="flex-1 min-w-0 min-h-[38px] bg-well/50 border border-tint/16 rounded-xl px-3 py-2 text-xs text-ink placeholder:text-ink-soft/50 focus:outline-none focus:border-tint/40"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busyAction}
+                        className="min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-medium text-ink bg-tint/14 hover:bg-tint/22 border border-tint/20 transition-colors shrink-0 disabled:opacity-50"
+                      >
+                        {whisperSavedToast ? 'Saved' : 'Save note'}
+                      </button>
+                    </form>
                   </div>
-
-                  <form
-                    onSubmit={(e) => void handleSaveWhisper(e)}
-                    className="flex items-center gap-2"
-                  >
-                    <input
-                      type="text"
-                      aria-label="Note for selected mood entry"
-                      value={draftWhisper}
-                      maxLength={WHISPER_MAX_CHARS}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDraftsById((prev) => ({
-                          ...prev,
-                          [selectedEntry.id]: val,
-                        }));
-                      }}
-                      placeholder="Add a short note about this moment…"
-                      className="flex-1 min-w-0 min-h-[38px] bg-well/50 border border-tint/16 rounded-xl px-3 py-2 text-xs text-ink placeholder:text-ink-soft/50 focus:outline-none focus:border-tint/40"
-                    />
-                    <button
-                      type="submit"
-                      disabled={busyAction}
-                      className="min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-medium text-ink bg-tint/14 hover:bg-tint/22 border border-tint/20 transition-colors shrink-0 disabled:opacity-50"
-                    >
-                      {whisperSavedToast ? 'Saved' : 'Save note'}
-                    </button>
-                  </form>
-                </div>
+                )
               )}
 
               {/* Chronological Entries */}
@@ -606,12 +737,15 @@ export function BeneathTheSurface({
                       entry.energy_offset,
                       theme,
                     );
-                    const active = entry.id === effectiveSelectedId;
+                    const active = !activeGap && entry.id === effectiveSelectedId;
                     return (
                       <li key={entry.id}>
                         <button
                           type="button"
-                          onClick={() => setSelectedId(entry.id)}
+                          onClick={() => {
+                            setSelectedGap(null);
+                            setSelectedId(entry.id);
+                          }}
                           className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 transition-colors ${
                             active ? 'bg-tint/[0.10]' : 'hover:bg-tint/[0.05]'
                           }`}

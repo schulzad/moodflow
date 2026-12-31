@@ -7,7 +7,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 enum class BaseMood(val wireValue: String, val label: String) {
-  SAD("sad", "Heavy"),
+  SAD("sad", "Cloudy"),
   FINE("fine", "Fine"),
   HAPPY("happy", "Bright");
 
@@ -204,8 +204,8 @@ object WeatherEngine {
       }
       else -> when {
         v < 0 -> "Stormy"
-        v <= 2 -> "Heavy"
-        v <= 4 -> "Clouded"
+        v <= 2 -> "Cloudy"
+        v <= 4 -> "Hazy"
         v == 5 -> "Fine"
         v <= 7 -> "Clear"
         v <= 9 -> "Warm"
@@ -217,7 +217,7 @@ object WeatherEngine {
     val parts = mutableListOf<String>()
     when {
       baseMood == BaseMood.SAD && vo > 0 ->
-        parts.add(if (vo >= 2) "heavy, lifting a little" else "a touch lighter")
+        parts.add(if (vo >= 2) "cloudy, lifting a little" else "a touch lighter")
       baseMood == BaseMood.SAD && vo < 0 -> parts.add("deep weather")
       baseMood == BaseMood.FINE && vo < 0 -> parts.add("steady, leaning low")
       baseMood == BaseMood.FINE && vo > 0 -> parts.add("steady, leaning bright")

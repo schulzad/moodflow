@@ -55,7 +55,7 @@ import run.cloud.moodflow.ui.theme.pondUiTokensFor
 import java.time.LocalTime
 
 internal val KEY_LAST_ENTRY_ID = stringPreferencesKey("last_entry_id")
-internal val KEY_LAST_DESCRIPTOR = stringPreferencesKey("last_mood_label")
+internal val KEY_LAST_DESCRIPTOR = stringPreferencesKey("last_mood_label_v2")
 internal val KEY_THEME_PREFERENCE = stringPreferencesKey("theme_preference")
 internal val PARAM_MOOD = ActionParameters.Key<String>("base_mood")
 internal val PARAM_UNDO_ENTRY_ID = ActionParameters.Key<String>("undo_entry_id")
@@ -83,7 +83,7 @@ internal fun resolveWidgetTheme(
 }
 
 /**
- * Calm 4x2 Jetpack Glance home-screen widget: 1-tap Heavy / Fine / Bright + quiet Undo.
+ * Calm 4x2 Jetpack Glance home-screen widget: 1-tap Cloudy / Fine / Bright + quiet Undo.
  * Writes directly to local Room storage with zero streaks, counts, or grades.
  */
 class MoodFlowWidget : GlanceAppWidget() {

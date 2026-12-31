@@ -43,7 +43,7 @@ interface AnchorMeta {
 }
 
 const ANCHORS: AnchorMeta[] = [
-  { mood: 'sad', label: MOOD_LABELS.sad, hint: 'Heavy sky' },
+  { mood: 'sad', label: MOOD_LABELS.sad, hint: 'Cloudy sky' },
   { mood: 'fine', label: MOOD_LABELS.fine, hint: 'Glassy calm' },
   { mood: 'happy', label: MOOD_LABELS.happy, hint: 'Bright light' },
 ];

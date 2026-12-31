@@ -31,11 +31,11 @@ class WeatherEngineTest {
 
   @Test
   fun `untouched zero-offset taps keep base mood names while refined offsets use weather names`() {
-    assertEquals("Heavy", WeatherEngine.nameTheWeather(BaseMood.SAD, 0, 0).descriptor)
+    assertEquals("Cloudy", WeatherEngine.nameTheWeather(BaseMood.SAD, 0, 0).descriptor)
     assertEquals("Fine", WeatherEngine.nameTheWeather(BaseMood.FINE, 0, 0).descriptor)
     assertEquals("Bright", WeatherEngine.nameTheWeather(BaseMood.HAPPY, 0, 0).descriptor)
 
-    assertEquals("Heavy", WeatherEngine.nameTheWeather(BaseMood.SAD, 0, 1).descriptor)
+    assertEquals("Cloudy", WeatherEngine.nameTheWeather(BaseMood.SAD, 0, 1).descriptor)
     assertEquals("Bright", WeatherEngine.nameTheWeather(BaseMood.HAPPY, 0, 1).descriptor)
     assertEquals("Stormy", WeatherEngine.nameTheWeather(BaseMood.SAD, -1, 0).descriptor)
     assertEquals("Radiant", WeatherEngine.nameTheWeather(BaseMood.HAPPY, 1, 0).descriptor)
@@ -46,8 +46,8 @@ class WeatherEngineTest {
     // sad +3 and fine -2 both land at valence_score = 3, but carry distinct nuances
     val sadLifting = WeatherEngine.nameTheWeather(BaseMood.SAD, 3, 0)
     val fineLeaningLow = WeatherEngine.nameTheWeather(BaseMood.FINE, -2, 0)
-    assertEquals("Clouded", sadLifting.descriptor)
-    assertEquals("Clouded", fineLeaningLow.descriptor)
+    assertEquals("Hazy", sadLifting.descriptor)
+    assertEquals("Hazy", fineLeaningLow.descriptor)
     assertTrue(sadLifting.nuance.contains("lifting"))
     assertTrue(fineLeaningLow.nuance.contains("leaning low"))
   }

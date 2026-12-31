@@ -52,7 +52,7 @@ export interface ObservationEntry {
 }
 
 export const MOOD_LABELS: Record<BaseMood, string> = {
-  sad: 'Heavy',
+  sad: 'Cloudy',
   fine: 'Fine',
   happy: 'Bright',
 };
@@ -142,8 +142,8 @@ export function name_the_weather(
   } else {
     // Calm / glassy surface band (-1..1)
     if (v < 0) descriptor = 'Stormy';
-    else if (v <= 2) descriptor = 'Heavy';
-    else if (v <= 4) descriptor = 'Clouded';
+    else if (v <= 2) descriptor = 'Cloudy';
+    else if (v <= 4) descriptor = 'Hazy';
     else if (v === 5) descriptor = 'Fine';
     else if (v <= 7) descriptor = 'Clear';
     else if (v <= 9) descriptor = 'Warm';
@@ -155,7 +155,7 @@ export function name_the_weather(
   const parts: string[] = [];
 
   if (base_mood === 'sad' && vo > 0) {
-    parts.push(vo >= 2 ? 'heavy, lifting a little' : 'a touch lighter');
+    parts.push(vo >= 2 ? 'cloudy, lifting a little' : 'a touch lighter');
   } else if (base_mood === 'sad' && vo < 0) {
     parts.push('deep weather');
   } else if (base_mood === 'fine' && vo < 0) {

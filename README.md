@@ -2,17 +2,23 @@
 
 A minimalist, gesture-based emotional awareness app built around observation without judgment—where *Fine* is glassy calm, not a 5/10 failure state.
 
+Tap Cloudy, Fine or Bright to log how you feel, or hold and drag to adjust mood and energy. Entries stay on your device unless you sign in with Google to sync them.
+
 Use it in your browser at [moodflow.cloud.run](https://moodflow.cloud.run), or get the Android app from [Releases](https://github.com/schulzad/moodflow/releases).
 
-- **Spec:** [`mood_flow.smdl`](mood_flow.smdl) (SMDL 2.3 — 2D Pond Weather model, 1-beat gesture grammar, browser-first memory with optional cloud sync, non-judgment invariants, and native Android Slice 1–3 architecture)
-- **Web App:** [`app/`](app/) (React 19 + TypeScript + Vite + HTML5 Pond Canvas, browser `localStorage` by default with optional Firebase Auth & Firestore Cloud Sync, served on Cloud Run via `app/server.js`)
-- **Android App:** [`android/`](android/) (Native Kotlin + Jetpack Compose + Room SQLite local-first storage, 2D Pond Canvas & 1-beat tactile compass with Android detent haptics, 4 Pond themes, and native Share Sheet JSON/CSV export)
+- **Spec:** [`mood_flow.smdl`](mood_flow.smdl) (SMDL 2.3) describes the mood model, gestures, sync, non-judgment rules and Android design.
+- **Web App:** [`app/`](app/) uses React 19, TypeScript and Vite. It saves to browser `localStorage`, optionally syncs through Firebase Auth and Firestore, and runs on Cloud Run via `app/server.js`.
+- **Android App:** [`android/`](android/) uses Kotlin, Jetpack Compose and Room. It has the same optional sync, plus a home screen widget, a Quick Settings tile and haptics.
+
+Both apps have three pond themes plus an Auto mode, and can import and export entries as JSON or CSV.
 
 ## Local Development (Web)
 
+Use Node.js 22.13 or later; CI and Cloud Run use Node 22. On Node 22, npm warns that Firebase wants 24.12 or later, but the build still works.
+
 ```bash
 cd app
-npm install   # or: bun install
+npm install
 npm run dev
 ```
 
@@ -26,6 +32,8 @@ npm start     # runs node server.js on http://localhost:8080 (or $PORT)
 
 ## Native Android Build & Tests
 
+Requires JDK 21 and the Android SDK (API 36). Point `JAVA_HOME` and `ANDROID_HOME` to them.
+
 ```bash
 cd android
 ./gradlew testDebugUnitTest assembleDebug
@@ -33,11 +41,11 @@ cd android
 
 ## Android Releases
 
-Push a version tag to build a signed APK and publish it to GitHub Releases. The app's version comes from the tag:
+Push a version tag to build a signed APK and publish it to [GitHub Releases](https://github.com/schulzad/moodflow/releases). The app's version comes from the tag, so replace `X.Y.Z` with a higher version than the last release:
 
 ```bash
-git tag android-v1.1.0
-git push origin android-v1.1.0
+git tag android-vX.Y.Z
+git push origin android-vX.Y.Z
 ```
 
 Signing uses the `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` repository secrets. Keep a backup of the key: Android only installs an update if it's signed with the same key.

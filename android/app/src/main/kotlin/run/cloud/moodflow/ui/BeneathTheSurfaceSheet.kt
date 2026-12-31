@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,11 +37,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -54,6 +58,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -64,7 +69,11 @@ import run.cloud.moodflow.domain.BaseMood
 import run.cloud.moodflow.domain.ExportFormat
 import run.cloud.moodflow.domain.ObservationEntry
 import run.cloud.moodflow.domain.PondTheme
+import run.cloud.moodflow.domain.TideGap
 import run.cloud.moodflow.domain.TideMemory
+import run.cloud.moodflow.domain.TideTimeline
+import run.cloud.moodflow.domain.TideTimelinePlanner
+import run.cloud.moodflow.domain.TimelineSample
 import run.cloud.moodflow.domain.WHISPER_MAX_CHARS
 import run.cloud.moodflow.domain.WeatherEngine
 import run.cloud.moodflow.ui.theme.LocalPondTokens
@@ -72,7 +81,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.hypot
 
 private val WINDOW_OPTIONS: List<Pair<String, Int?>> = listOf(
   "7 days" to 7,
@@ -112,6 +120,7 @@ fun BeneathTheSurfaceSheet(
   importStatus: String?,
   onDismissImportStatus: () -> Unit,
   onWindowChange: (Int?) -> Unit,
+  onStartReplay: (String?) -> Unit,
   onAttachWhisper: (String, String) -> Unit,
   onDeleteEntry: (String) -> Unit,
   onSeedSample: () -> Unit,
@@ -123,8 +132,10 @@ fun BeneathTheSurfaceSheet(
   val tokens = LocalPondTokens.current
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val summary = remember(entries) { TideMemory.summarizeTide(entries) }
+  val timeline = remember(entries) { TideTimelinePlanner.build(entries) }
 
   var selectedId by remember { mutableStateOf<String?>(null) }
+  var selectedGap by remember { mutableStateOf<TideGap?>(null) }
   val effectiveSelectedId = remember(entries, selectedId) {
     when {
       entries.isEmpty() -> null
@@ -132,8 +143,12 @@ fun BeneathTheSurfaceSheet(
       else -> entries.last().id
     }
   }
-  val selectedEntry = remember(entries, effectiveSelectedId) {
-    entries.firstOrNull { it.id == effectiveSelectedId }
+  val activeGap = remember(selectedGap, timeline.gaps) {
+    val g = selectedGap ?: return@remember null
+    timeline.gaps.firstOrNull { it.startIso == g.startIso && it.endIso == g.endIso }
+  }
+  val selectedEntry = remember(entries, effectiveSelectedId, activeGap) {
+    if (activeGap != null) null else entries.firstOrNull { it.id == effectiveSelectedId }
   }
 
   var whisperDraft by remember(effectiveSelectedId, selectedEntry?.whisper) {
@@ -227,7 +242,10 @@ fun BeneathTheSurfaceSheet(
                   color = if (active) tokens.tint.copy(alpha = 0.34f) else Color.Transparent,
                   shape = CircleShape,
                 )
-                .clickable(role = Role.Button) { onWindowChange(days) }
+                .clickable(role = Role.Button) {
+                  selectedGap = null
+                  onWindowChange(days)
+                }
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
               Text(
@@ -380,35 +398,80 @@ fun BeneathTheSurfaceSheet(
                 .border(1.dp, tokens.tint.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
                 .padding(horizontal = 12.dp, vertical = 14.dp),
             ) {
-              if (dayLabels.isNotEmpty()) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp),
-                  horizontalArrangement = if (dayLabels.size == 1) Arrangement.Center else Arrangement.SpaceBetween,
-                ) {
-                  dayLabels.forEach { label ->
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                if (dayLabels.isNotEmpty()) {
+                  Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = if (dayLabels.size == 1) Arrangement.Start else Arrangement.SpaceBetween,
+                  ) {
+                    dayLabels.forEach { label ->
+                      Text(
+                        text = label,
+                        color = tokens.inkSoft.copy(alpha = 0.72f),
+                        fontSize = 12.sp,
+                      )
+                    }
+                  }
+                } else {
+                  Spacer(modifier = Modifier.weight(1f))
+                }
+
+                if (entries.size >= 2) {
+                  Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                      .defaultMinSize(minHeight = 36.dp)
+                      .clip(CircleShape)
+                      .background(tokens.tint.copy(alpha = 0.15f))
+                      .border(1.dp, tokens.tint.copy(alpha = 0.26f), CircleShape)
+                      .clickable(role = Role.Button) {
+                        onStartReplay(effectiveSelectedId)
+                      }
+                      .padding(horizontal = 12.dp, vertical = 6.dp),
+                  ) {
                     Text(
-                      text = label,
-                      color = tokens.inkSoft.copy(alpha = 0.72f),
+                      text = "Replay on pond",
+                      color = tokens.inkStrong,
                       fontSize = 12.sp,
+                      fontWeight = FontWeight.Medium,
                     )
                   }
                 }
               }
 
               TideRibbonCanvas(
-                entries = entries,
+                timeline = timeline,
                 theme = theme,
-                selectedId = effectiveSelectedId,
-                onSelect = { selectedId = it },
+                selectedId = if (activeGap == null) effectiveSelectedId else null,
+                selectedGap = activeGap,
+                onSample = { sample ->
+                  when (sample) {
+                    is TimelineSample.Observed -> {
+                      selectedGap = null
+                      selectedId = sample.point.entry.id
+                    }
+                    is TimelineSample.Unobserved -> {
+                      selectedGap = sample.gap
+                    }
+                  }
+                },
                 modifier = Modifier
                   .fillMaxWidth()
                   .height(128.dp),
               )
 
               Text(
-                text = "Color shows mood · height shows energy",
+                text = if (timeline.gaps.isNotEmpty()) {
+                  "Color shows mood · height shows energy · breaks mark unobserved time"
+                } else {
+                  "Color shows mood · height shows energy"
+                },
                 color = tokens.inkSoft.copy(alpha = 0.72f),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
@@ -417,8 +480,38 @@ fun BeneathTheSurfaceSheet(
             }
           }
 
-          // Selected entry detail + inline whisper editor
-          if (selectedEntry != null) {
+          // Selected Unobserved Gap OR Selected Entry detail + inline whisper editor
+          if (activeGap != null) {
+            item(key = "gap_${activeGap.index}_${activeGap.startIso}") {
+              val gapRange = TideTimelinePlanner.formatGapRange(activeGap.startIso, activeGap.endIso)
+              Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(20.dp))
+                  .background(tokens.tint.copy(alpha = 0.045f))
+                  .border(1.dp, tokens.tint.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                  .padding(14.dp)
+                  .semantics { liveRegion = LiveRegionMode.Polite },
+              ) {
+                Text(
+                  text = "Unobserved · Unknown weather",
+                  style = MaterialTheme.typography.headlineSmall.copy(fontSize = 18.sp),
+                  fontStyle = FontStyle.Italic,
+                  color = tokens.inkSoft.copy(alpha = 0.90f),
+                )
+                Text(
+                  text = buildString {
+                    if (gapRange.isNotEmpty()) append("$gapRange — ")
+                    append("no entries recorded during this stretch. MoodFlow leaves unobserved time open rather than assuming or averaging across it.")
+                  },
+                  color = tokens.inkSoft.copy(alpha = 0.76f),
+                  fontSize = 12.sp,
+                  lineHeight = 18.sp,
+                )
+              }
+            }
+          } else if (selectedEntry != null) {
             item(key = "selected_${selectedEntry.id}") {
               val dotColor = Color(
                 WeatherEngine.parseHexToArgb(
@@ -567,7 +660,7 @@ fun BeneathTheSurfaceSheet(
           ) { entry ->
             val surf = WeatherEngine.derivePondSurface(entry.valenceScore, entry.energyOffset, theme)
             val dotColor = Color(WeatherEngine.parseHexToArgb(surf.shimmerTone))
-            val active = entry.id == effectiveSelectedId
+            val active = activeGap == null && entry.id == effectiveSelectedId
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.SpaceBetween,
@@ -576,7 +669,10 @@ fun BeneathTheSurfaceSheet(
                 .defaultMinSize(minHeight = 48.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(if (active) tokens.tint.copy(alpha = 0.11f) else Color.Transparent)
-                .clickable(role = Role.Button) { selectedId = entry.id }
+                .clickable(role = Role.Button) {
+                  selectedGap = null
+                  selectedId = entry.id
+                }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
               Row(
@@ -696,69 +792,49 @@ fun BeneathTheSurfaceSheet(
   }
 }
 
-private data class TidePoint(
-  val entry: ObservationEntry,
-  val x: Float,
-  val y: Float,
-  val shimmer: Color,
-  val sky: Color,
-)
-
 @Composable
 private fun TideRibbonCanvas(
-  entries: List<ObservationEntry>,
+  timeline: TideTimeline,
   theme: PondTheme,
   selectedId: String?,
-  onSelect: (String) -> Unit,
+  selectedGap: TideGap?,
+  onSample: (TimelineSample) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val tokens = LocalPondTokens.current
-  var computedPoints by remember { mutableStateOf<List<TidePoint>>(emptyList()) }
+  val currentOnSample by rememberUpdatedState(onSample)
 
   Canvas(
-    modifier = modifier.pointerInput(entries, theme) {
-      detectTapGestures { tap ->
-        val nearest = computedPoints.minByOrNull { pt -> hypot(pt.x - tap.x, pt.y - tap.y) }
-        if (nearest != null && hypot(nearest.x - tap.x, nearest.y - tap.y) <= 36.dp.toPx()) {
-          onSelect(nearest.entry.id)
+    modifier = modifier
+      .pointerInput(timeline) {
+        detectTapGestures { tap ->
+          val padX = 18.dp.toPx()
+          val spanX = (size.width - padX * 2f).coerceAtLeast(1f)
+          val normX = ((tap.x - padX) / spanX).coerceIn(0f, 1f)
+          TideTimelinePlanner.sampleAt(timeline, normX)?.let(currentOnSample)
         }
       }
-    }
+      .pointerInput(timeline) {
+        detectHorizontalDragGestures { change, _ ->
+          change.consume()
+          val padX = 18.dp.toPx()
+          val spanX = (size.width - padX * 2f).coerceAtLeast(1f)
+          val normX = ((change.position.x - padX) / spanX).coerceIn(0f, 1f)
+          TideTimelinePlanner.sampleAt(timeline, normX)?.let(currentOnSample)
+        }
+      },
   ) {
-    if (entries.isEmpty()) return@Canvas
+    if (timeline.points.isEmpty()) return@Canvas
     val w = size.width
     val h = size.height
     val padX = 18.dp.toPx()
     val midY = h * 0.52f
+    val bottomY = h - 6.dp.toPx()
     val spanX = (w - padX * 2f).coerceAtLeast(1f)
     val energyStepY = (h * 0.11f).coerceAtMost(14.dp.toPx())
 
-    val times = entries.map { TideMemory.parseEpochMs(it.timestamp) }
-    val minT = times.first()
-    val maxT = times.last()
-    val rangeT = maxT - minT
-
-    val pts = entries.mapIndexed { idx, entry ->
-      val x = when {
-        entries.size == 1 -> w / 2f
-        rangeT < 60_000L -> padX + (idx.toFloat() / (entries.size - 1)) * spanX
-        else -> {
-          val timeRatio = (times[idx] - minT).toFloat() / rangeT.toFloat()
-          val idxRatio = idx.toFloat() / (entries.size - 1)
-          padX + (timeRatio * 0.72f + idxRatio * 0.28f) * spanX
-        }
-      }
-      val y = midY - entry.energyOffset * energyStepY
-      val surface = WeatherEngine.derivePondSurface(entry.valenceScore, entry.energyOffset, theme)
-      TidePoint(
-        entry = entry,
-        x = x,
-        y = y,
-        shimmer = Color(WeatherEngine.parseHexToArgb(surface.shimmerTone)),
-        sky = Color(WeatherEngine.parseHexToArgb(surface.skyTone)),
-      )
-    }
-    computedPoints = pts
+    fun toX(normX: Float): Float = padX + normX * spanX
+    fun toY(energyOffset: Int): Float = midY - energyOffset * energyStepY
 
     // Calm center horizon reference line
     drawLine(
@@ -769,63 +845,87 @@ private fun TideRibbonCanvas(
       pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 12f)),
     )
 
-    // Smooth cubic Bezier tide path + tinted fill
-    val strokePath = Path()
-    val areaPath = Path()
-    val bottomY = h - 6.dp.toPx()
-
-    if (pts.size == 1) {
-      val p = pts.first()
-      strokePath.moveTo(padX * 0.6f, p.y)
-      strokePath.lineTo(w - padX * 0.6f, p.y)
-      areaPath.addPath(strokePath)
-      areaPath.lineTo(w - padX * 0.6f, bottomY)
-      areaPath.lineTo(padX * 0.6f, bottomY)
-      areaPath.close()
-    } else {
-      strokePath.moveTo(pts.first().x, pts.first().y)
-      for (i in 0 until pts.size - 1) {
-        val p0 = pts[i]
-        val p1 = pts[i + 1]
-        val cx = (p0.x + p1.x) / 2f
-        strokePath.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
+    // Quiet visual break across unobserved periods (> 18h)
+    timeline.gaps.forEach { gap ->
+      val x1 = toX(gap.startNormX)
+      val x2 = toX(gap.endNormX)
+      val isGapSelected = selectedGap != null &&
+        selectedGap.startIso == gap.startIso &&
+        selectedGap.endIso == gap.endIso
+      drawRoundRect(
+        color = tokens.tint.copy(alpha = if (isGapSelected) 0.12f else 0.04f),
+        topLeft = Offset(x1, 10.dp.toPx()),
+        size = Size((x2 - x1).coerceAtLeast(0f), (bottomY - 10.dp.toPx()).coerceAtLeast(0f)),
+        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+      )
+      if (x2 - x1 > 12.dp.toPx()) {
+        drawLine(
+          color = tokens.inkSoft.copy(alpha = if (isGapSelected) 0.52f else 0.24f),
+          start = Offset(x1 + 5.dp.toPx(), midY),
+          end = Offset(x2 - 5.dp.toPx(), midY),
+          strokeWidth = 1.2.dp.toPx(),
+          pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 10f)),
+        )
       }
-      areaPath.addPath(strokePath)
-      areaPath.lineTo(pts.last().x, bottomY)
-      areaPath.lineTo(pts.first().x, bottomY)
-      areaPath.close()
     }
 
-    drawPath(
-      path = areaPath,
-      brush = Brush.verticalGradient(
-        0f to tokens.tideFill.copy(alpha = 0.24f),
-        1f to tokens.tideFill.copy(alpha = 0f),
-        startY = 0f,
-        endY = bottomY,
-      ),
-    )
-
-    val strokeBrush = if (pts.size >= 2) {
-      Brush.horizontalGradient(colors = pts.map { it.shimmer })
-    } else {
-      SolidColor(pts.first().shimmer)
+    // Discrete observed segments (never bridging across unobserved gaps)
+    timeline.segments.forEach { segment ->
+      if (segment.size < 2) return@forEach
+      val strokePath = Path()
+      val firstX = toX(segment.first().normX)
+      val firstY = toY(segment.first().entry.energyOffset)
+      strokePath.moveTo(firstX, firstY)
+      for (i in 0 until segment.size - 1) {
+        val x0 = toX(segment[i].normX)
+        val y0 = toY(segment[i].entry.energyOffset)
+        val x1 = toX(segment[i + 1].normX)
+        val y1 = toY(segment[i + 1].entry.energyOffset)
+        val cx = (x0 + x1) / 2f
+        strokePath.cubicTo(cx, y0, cx, y1, x1, y1)
+      }
+      val areaPath = Path().apply {
+        addPath(strokePath)
+        lineTo(toX(segment.last().normX), bottomY)
+        lineTo(firstX, bottomY)
+        close()
+      }
+      drawPath(
+        path = areaPath,
+        brush = Brush.verticalGradient(
+          0f to tokens.tideFill.copy(alpha = 0.24f),
+          1f to tokens.tideFill.copy(alpha = 0f),
+          startY = 0f,
+          endY = bottomY,
+        ),
+      )
+      val segColors = segment.map { pt ->
+        val surf = WeatherEngine.derivePondSurface(pt.entry.valenceScore, pt.entry.energyOffset, theme)
+        Color(WeatherEngine.parseHexToArgb(surf.shimmerTone))
+      }
+      drawPath(
+        path = strokePath,
+        brush = Brush.horizontalGradient(
+          colors = segColors,
+          startX = firstX,
+          endX = toX(segment.last().normX),
+        ),
+        style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+      )
     }
-    drawPath(
-      path = strokePath,
-      brush = strokeBrush,
-      style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
-    )
 
     // Observation dots
-    pts.forEach { pt ->
-      val isSelected = pt.entry.id == selectedId
+    timeline.points.forEach { pt ->
+      val surface = WeatherEngine.derivePondSurface(pt.entry.valenceScore, pt.entry.energyOffset, theme)
+      val shimmer = Color(WeatherEngine.parseHexToArgb(surface.shimmerTone))
+      val sky = Color(WeatherEngine.parseHexToArgb(surface.skyTone))
+      val isSelected = selectedGap == null && pt.entry.id == selectedId
       val hasWhisper = !pt.entry.whisper.isNullOrBlank()
-      val center = Offset(pt.x, pt.y)
+      val center = Offset(toX(pt.normX), toY(pt.entry.energyOffset))
 
       if (isSelected) {
         drawCircle(
-          color = pt.shimmer.copy(alpha = 0.55f),
+          color = shimmer.copy(alpha = 0.55f),
           radius = 12.dp.toPx(),
           center = center,
           style = Stroke(width = 1.4.dp.toPx()),
@@ -833,13 +933,13 @@ private fun TideRibbonCanvas(
       }
       if (hasWhisper) {
         drawCircle(
-          color = pt.sky.copy(alpha = 0.34f),
+          color = sky.copy(alpha = 0.34f),
           radius = 8.5.dp.toPx(),
           center = center,
         )
       }
       drawCircle(
-        color = pt.shimmer,
+        color = shimmer,
         radius = if (isSelected) 5.5.dp.toPx() else 4.4.dp.toPx(),
         center = center,
       )

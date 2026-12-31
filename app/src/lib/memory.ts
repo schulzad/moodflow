@@ -1,5 +1,4 @@
 import {
-  addDoc,
   collection,
   deleteDoc,
   deleteField,
@@ -7,6 +6,7 @@ import {
   getDocs,
   onSnapshot,
   query,
+  setDoc,
   updateDoc,
   where,
   writeBatch,
@@ -125,6 +125,10 @@ function writeSyncedLedger(ownerId: string, ids: Set<string>): void {
   }
 }
 
+function addToSyncedLedger(ownerId: string, ids: string[]): void {
+  writeSyncedLedger(ownerId, new Set([...readSyncedLedger(ownerId), ...ids]));
+}
+
 function normalizeEntry(raw: unknown, fallbackId?: string): ObservationEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const rec = raw as Record<string, unknown>;
@@ -200,20 +204,41 @@ export function read_local_history(): ObservationEntry[] {
     .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 }
 
+function removeLocalEntry(entryId: string): boolean {
+  const current = read_local_history();
+  const next = current.filter((item) => item.id !== entryId);
+  return next.length !== current.length && writeRawLocalStorage(next);
+}
+
 /**
  * Mirrors cloud entries into local browser storage so entries remain accessible
  * offline or if the user later signs out while keeping their browser copy.
+ * An entry counts as synced only once Firestore confirms it; until then the browser copy is
+ * kept. A synced entry missing from the snapshot was deleted, but only if the server has
+ * answered: before that, the snapshot comes from an empty cache.
  */
 export function mirror_entries_to_local(
   ownerId: string,
   cloudEntries: ObservationEntry[],
-): void {
-  writeRawLocalStorage(cloudEntries);
+  pendingIds: Set<string>,
+  serverAnswered: boolean,
+): ObservationEntry[] {
   const ledger = readSyncedLedger(ownerId);
-  for (const e of cloudEntries) {
-    ledger.add(e.id);
-  }
-  writeSyncedLedger(ownerId, ledger);
+  const cloudIds = new Set(cloudEntries.map((e) => e.id));
+  const cloudSignatures = new Set(cloudEntries.map(entrySignature));
+  const localOnly = read_local_history().filter(
+    (e) =>
+      (!serverAnswered || !ledger.has(e.id)) &&
+      !cloudIds.has(e.id) &&
+      !cloudIds.has(cloudDocIdForLocalEntry(ownerId, e.id)) &&
+      !cloudSignatures.has(entrySignature(e)),
+  );
+  const merged = [...cloudEntries, ...localOnly].sort(
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+  );
+  writeRawLocalStorage(merged);
+  addToSyncedLedger(ownerId, [...cloudIds].filter((id) => !pendingIds.has(id)));
+  return merged;
 }
 
 /**
@@ -293,8 +318,10 @@ function buildValidatedFirestoreRecord(
 }
 
 export function cloudDocIdForLocalEntry(ownerId: string, localId: string): string {
-  const cleanLocal = localId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || safeId();
-  return `${ownerId.slice(0, 12)}_${cleanLocal}`;
+  const prefix = `${ownerId.slice(0, 12)}_`;
+  const cleaned = localId.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (cleaned.startsWith(prefix) && cleaned.length > prefix.length) return cleaned.slice(0, 64);
+  return `${prefix}${cleaned.slice(0, 48) || safeId()}`;
 }
 
 /**
@@ -339,21 +366,21 @@ export async function sync_local_entries_to_cloud(ownerId: string): Promise<numb
   for (let i = 0; i < unsynced.length; i += 400) {
     const slice = unsynced.slice(i, i + 400);
     const batch = writeBatch(db);
+    const uploadedIds: string[] = [];
     for (const entry of slice) {
       const docId = cloudDocIdForLocalEntry(ownerId, entry.id);
       const ref = doc(db, OBSERVATIONS_COLLECTION, docId);
       batch.set(ref, buildValidatedFirestoreRecord(ownerId, entry));
-      ledger.add(entry.id);
-      ledger.add(docId);
+      uploadedIds.push(entry.id, docId);
     }
     try {
       await batch.commit();
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, OBSERVATIONS_COLLECTION);
     }
+    addToSyncedLedger(ownerId, uploadedIds);
   }
 
-  writeSyncedLedger(ownerId, ledger);
   return unsynced.length;
 }
 
@@ -371,18 +398,19 @@ export function subscribe_history(
     where('ownerId', '==', ownerId),
   );
 
+  let serverAnswered = false;
   return onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snapshot) => {
+      serverAnswered ||= !snapshot.metadata.fromCache;
       const entries = snapshot.docs
         .map((d) => normalizeEntry({ ...d.data(), id: d.id }, d.id))
-        .filter((item): item is ObservationEntry => item !== null)
-        .sort(
-          (a, b) =>
-            new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
-        );
-      mirror_entries_to_local(ownerId, entries);
-      onEntries(entries);
+        .filter((item): item is ObservationEntry => item !== null);
+      const pendingIds = new Set(
+        snapshot.docs.filter((d) => d.metadata.hasPendingWrites).map((d) => d.id),
+      );
+      onEntries(mirror_entries_to_local(ownerId, entries, pendingIds, serverAnswered));
     },
     (err) => {
       try {
@@ -438,7 +466,7 @@ export async function persist_entry(
   }
 
   const draftEntry: ObservationEntry = {
-    id: safeId(),
+    id: cloudDocIdForLocalEntry(ownerId, safeId()),
     schema_version: 2,
     timestamp: isoTimestamp,
     base_mood: coord.base_mood,
@@ -451,13 +479,13 @@ export async function persist_entry(
   };
 
   try {
-    const ref = await addDoc(
-      collection(db, OBSERVATIONS_COLLECTION),
+    await setDoc(
+      doc(db, OBSERVATIONS_COLLECTION, draftEntry.id),
       buildValidatedFirestoreRecord(ownerId, draftEntry),
     );
-    const saved: ObservationEntry = { ...draftEntry, id: ref.id };
-    return { success: true, entry: saved };
+    return { success: true, entry: draftEntry };
   } catch (err) {
+    removeLocalEntry(draftEntry.id);
     handleFirestoreError(err, OperationType.CREATE, OBSERVATIONS_COLLECTION);
   }
 }
@@ -469,12 +497,8 @@ export async function undo_entry(
   ownerId: string | null,
   entry_id: string,
 ): Promise<boolean> {
-  if (!ownerId) {
-    const current = read_local_history();
-    const next = current.filter((item) => item.id !== entry_id);
-    if (next.length === current.length) return false;
-    return writeRawLocalStorage(next);
-  }
+  const removedLocally = removeLocalEntry(entry_id);
+  if (!ownerId) return removedLocally;
 
   const path = `${OBSERVATIONS_COLLECTION}/${entry_id}`;
   try {
@@ -1045,7 +1069,6 @@ export async function import_entries(
     };
   }
 
-  const ledger = readSyncedLedger(ownerId);
   let existingIds = new Set<string>();
   let existingSigs = new Set<string>();
   try {
@@ -1089,21 +1112,18 @@ export async function import_entries(
   for (let i = 0; i < toAdd.length; i += 400) {
     const slice = toAdd.slice(i, i + 400);
     const batch = writeBatch(db);
+    const uploadedIds: string[] = [];
     for (const { entry, docId } of slice) {
       const ref = doc(db, OBSERVATIONS_COLLECTION, docId);
       batch.set(ref, buildValidatedFirestoreRecord(ownerId, entry));
-      ledger.add(entry.id);
-      ledger.add(docId);
+      uploadedIds.push(entry.id, docId);
     }
     try {
       await batch.commit();
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, OBSERVATIONS_COLLECTION);
     }
-  }
-
-  if (toAdd.length > 0) {
-    writeSyncedLedger(ownerId, ledger);
+    addToSyncedLedger(ownerId, uploadedIds);
   }
 
   let newestTimestampMs: number | undefined;
