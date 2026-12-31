@@ -1,0 +1,73 @@
+{
+  "entities": {
+    "Observation": {
+      "title": "MoodFlow Observation",
+      "description": "A single 2D pond-weather observation anchored on sad, fine, or happy with valence and stillness offsets and an optional one-line whisper note.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the observer who owns this ripple.",
+          "maxLength": 128
+        },
+        "schema_version": {
+          "type": "integer",
+          "description": "Observation schema version (always 2)."
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO-8601 timestamp when the ripple settled.",
+          "maxLength": 40
+        },
+        "base_mood": {
+          "type": "string",
+          "description": "Originating anchor (sad, fine, or happy).",
+          "enum": ["sad", "fine", "happy"]
+        },
+        "valence_offset": {
+          "type": "integer",
+          "description": "Horizontal refinement offset (-3..3)."
+        },
+        "valence_score": {
+          "type": "integer",
+          "description": "Computed internal valence coordinate (-3..13)."
+        },
+        "energy_offset": {
+          "type": "integer",
+          "description": "Vertical stillness/energy offset (-3..3)."
+        },
+        "descriptor": {
+          "type": "string",
+          "description": "Calm 1-2 word weather phrase captured at observation time.",
+          "maxLength": 40
+        },
+        "nuance": {
+          "type": "string",
+          "description": "Optional anchor provenance or surface stillness qualifier.",
+          "maxLength": 100
+        },
+        "whisper": {
+          "type": "string",
+          "description": "Optional single-line reflection note attached by the observer.",
+          "maxLength": 140
+        }
+      },
+      "required": [
+        "ownerId",
+        "schema_version",
+        "timestamp",
+        "base_mood",
+        "valence_offset",
+        "valence_score",
+        "energy_offset",
+        "descriptor"
+      ]
+    }
+  },
+  "firestore": {
+    "/observations/{observationId}": {
+      "schema": "Observation",
+      "description": "Flat top-level collection of private per-user pond observations filtered by ownerId."
+    }
+  }
+}

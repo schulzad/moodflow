@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "690630550499",
+    "project_id": "studied-surge-x4flp",
+    "storage_bucket": "studied-surge-x4flp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:690630550499:android:5201e9f19d277bf0ab76d6",
+        "android_client_info": {
+          "package_name": "io.github.schulzad.moodflow"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "690630550499-1rm1d6uta7bqr3tm4r4qalbrdf8f0kq0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAClvcL7U2kZJl26iLap1oyy1juAOF9-qE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "690630550499-1rm1d6uta7bqr3tm4r4qalbrdf8f0kq0.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

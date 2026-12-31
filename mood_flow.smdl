@@ -1,0 +1,852 @@
+Seedscript module description language 2.3
+
+# MoodFlow — observation without judgment.
+# Evolved from the v1 1D emoji prototype into a 2D Pond Weather model (valence × stillness),
+# an effortless 1-beat gesture grammar, and a quiet, non-gamified reflection view.
+Module("MoodFlow") {
+  description: "A minimalist, gesture-based emotional awareness app built around observation without judgment. Users touch one of three weather anchors (Heavy, Fine, Bright) to log immediately, or hold and glide across a 2D pond surface to refine both valence (±3) and stillness/energy (±3). Releasing lets the ripple settle into local memory, with a brief undo window and an optional one-line whisper note. Beneath the surface sits a quiet tide history—no streaks, no scores as grades, no red/green charts—where 'fine' is glassy calm, the healthy center of gravity."
+  metaphor: "A still pond reflecting the weather—sky and wind, light and chop—sometimes stormy, sometimes bright, sometimes restless, sometimes glassy, always returning to calm."
+  version: "2.0"
+  theme: {
+    visual_style: "pond_weather",
+    color_palette: ["#09152b", "#13294b", "#2c537a", "#7ea8be", "#e8eff5"],
+    metaphorical_language: "stillness, ripple, sky, wind, tide, surface, whisper, settle"
+  }
+  tags: ["mood-tracking", "emotional-awareness", "gesture-ui", "pond-weather", "non-judgmental", "local-first"]
+
+  components: {
+    Roots {
+      Directive("/observe_mood") {
+        description: "Entry point for an observation. The user touches one of three base anchors, shown as Heavy, Fine, and Bright and stored as sad, fine, and happy. Releasing before the hold threshold commits immediately at neutral energy and zero offset; holding past the threshold transitions smoothly into /refine_weather."
+        metaphor: "A first raindrop touches the pond."
+        parameters: {
+          base_mood: { type: "enum[sad, fine, happy]", description: "Initial weather anchor selected by the user.", required: true }
+        }
+        actions: {
+          anchor: "calculate_base_score",
+          shape: "apply_weather_offset",
+          name: "name_the_weather",
+          surface: "derive_pond_surface"
+        }
+        kernel: "MoodKernel"
+        tags: ["entry", "gesture", "tap"]
+      }
+
+      Directive("/refine_weather") {
+        description: "Continuous 2D hold-and-glide refinement inside the pond ring. Horizontal movement tunes valence (-3..+3 around the anchor); vertical movement tunes surface energy/stillness (-3 drained/heavy to +3 stirred/buzzing, with 0 as glassy calm). Dragging past the quiet outer rim enters a 'let it pass' cancel state so releasing commits nothing."
+        metaphor: "Feeling both the light on the water and the wind across it."
+        parameters: {
+          base_mood: { type: "enum[sad, fine, happy]", description: "The anchor where the touch began.", required: true },
+          valence_offset: { type: "integer[-3..3]", description: "Horizontal refinement offset from the base anchor.", required: true },
+          energy_offset: { type: "integer[-3..3]", description: "Vertical stillness/energy offset (-3 drained/still-low, 0 calm, +3 restless/wired).", required: true },
+          beyond_rim: { type: "boolean", description: "True when the finger rests outside the pond ring to let the observation pass unsaved.", required: false, default: false }
+        }
+        actions: {
+          shape: "apply_weather_offset",
+          name: "name_the_weather",
+          surface: "derive_pond_surface"
+        }
+        kernel: "MoodKernel"
+        tags: ["gesture", "refinement", "2d-weather"]
+      }
+
+      Directive("/settle_ripple") {
+        description: "Release-to-commit gesture. When the touch ends inside the pond ring (or after a quick tap), the observation settles into local memory, the water expands into a calm ripple and returns to stillness, and a quiet settle strip shaped by choose_settle_response stays until the observer closes it, undoes, saves a note, or starts another observation."
+        metaphor: "The stone drops; the rings widen and dissolve back into glass."
+        parameters: {
+          base_mood: { type: "enum[sad, fine, happy]", description: "Originating anchor.", required: true },
+          valence_offset: { type: "integer[-3..3]", description: "Final horizontal refinement (0 on quick tap).", required: true },
+          energy_offset: { type: "integer[-3..3]", description: "Final vertical energy/stillness refinement (0 on quick tap).", required: true },
+          refined: { type: "boolean", description: "True when released from hold-and-glide or saved after arrow-key adjustment, false on a quick tap or plain Enter/Space log. Passed to choose_settle_response only; never persisted.", required: true },
+          timestamp: { type: "datetime", description: "ISO-8601 timestamp when the observation settled.", required: true }
+        }
+        actions: {
+          shape: "apply_weather_offset",
+          name: "name_the_weather",
+          commit: "persist_entry",
+          respond: "choose_settle_response"
+        }
+        kernel: "MemoryKernel"
+        tags: ["commit", "gesture", "persistence"]
+      }
+
+      Directive("/undo_ripple") {
+        description: "Quietly removes a just-settled observation while the settle strip is open (or an accidental entry from memory) with no confirmation ceremony or guilt."
+        metaphor: "Letting a stray ripple fade before it sinks."
+        parameters: {
+          entry_id: { type: "string", description: "Identifier of the entry to remove.", required: true }
+        }
+        actions: {
+          remove: "undo_entry"
+        }
+        kernel: "MemoryKernel"
+        tags: ["undo", "persistence"]
+      }
+
+      Directive("/attach_whisper") {
+        description: "Attaches, edits, or clears an optional single-line note ('whisper') on a settled observation—either right after release or later while reflecting. Never required. The settle strip may offer at most one optional prompt, which leaves with the strip and is never repeated or followed up."
+        metaphor: "A quiet margin note left beside the water."
+        parameters: {
+          entry_id: { type: "string", description: "Identifier of the observation to annotate.", required: true },
+          whisper: { type: "string", description: "Short free-text note (empty string clears an existing whisper).", required: true }
+        }
+        actions: {
+          annotate: "attach_whisper"
+        }
+        kernel: "MemoryKernel"
+        tags: ["note", "reflection", "optional"]
+      }
+
+      Directive("/take_one_breath") {
+        description: "Optional single 8-second breath offered in the settle strip after a high-energy observation on the sad-to-fine side. Starts only when the observer taps 'Take one breath' ('One breath' on screens narrower than 380px); runs once and saves nothing."
+        metaphor: "One slow swell, then glass."
+        parameters: {
+          entry_id: { type: "string", description: "The just-settled observation whose strip stays open during the breath.", required: true }
+        }
+        actions: {
+          breathe: "render_breath_ring"
+        }
+        kernel: "MoodKernel"
+        tags: ["settle", "breath", "optional"]
+      }
+
+      Directive("/reflect_pond") {
+        description: "Opens 'beneath the surface': loads local observations over a chosen time window, renders them as a calm atmospheric tide ribbon (color for sky/valence, wave texture for wind/energy), offers a quiet non-evaluative weather summary, and allows local export."
+        metaphor: "Looking down through clear water at the seasons that passed."
+        parameters: {
+          window_days: { type: "integer", description: "How many recent days to bring into view (null or omitted for all memory).", required: false, default: 14 },
+          export_format: { type: "enum[none, json, csv]", description: "Optional local export format triggered by the observer.", required: false, default: "none" }
+        }
+        actions: {
+          load: "read_history",
+          theme: "resolve_pond_theme",
+          surface: "derive_pond_surface",
+          summarize: "summarize_tide",
+          export: "export_memory"
+        }
+        kernel: "MemoryKernel"
+        tags: ["reflection", "history", "read-only"]
+      }
+
+      Directive("/select_theme") {
+        description: "Switches the pond's visual atmosphere—either by cycling one tap at a time from the top-bar theme icon or by choosing directly in Data & Sync. All palettes are available from first launch without sign-in or streak gates."
+        metaphor: "Seeing the same water under twilight, morning mist, or forest shade."
+        parameters: {
+          preference: { type: "enum[twilight, mist, tarn, auto]", description: "Chosen theme preference: Twilight Pond (default dark), Morning Mist (soft daylight), Forest Tarn (warm moss & cedar dark), or Auto (Morning Mist in local daytime when the device is in light mode, otherwise Twilight Pond).", required: true }
+        }
+        actions: {
+          save: "persist_theme_preference",
+          resolve: "resolve_pond_theme",
+          surface: "derive_pond_surface"
+        }
+        kernel: "MoodKernel"
+        tags: ["theme", "appearance", "accessibility"]
+      }
+    }
+
+    Bloom {
+      Function("calculate_base_score") {
+        description: "Maps a weather anchor to its internal valence center."
+        metaphor: "Reading the sky before the wind."
+        input_parameters: {
+          base_mood: { type: "enum[sad, fine, happy]", description: "Selected base anchor.", required: true }
+        }
+        output_format: {
+          base_score: "integer (sad=0, fine=5, happy=10)"
+        }
+        implementation: |
+          map sad -> 0, fine -> 5, happy -> 10
+          keep the number internal: it anchors interpolation and history geometry, never a visible grade
+        tags: ["core", "valence"]
+      }
+
+      Function("apply_weather_offset") {
+        description: "Combines a base anchor with horizontal valence offset and vertical energy offset into a clamped 2D weather coordinate while preserving anchor provenance."
+        metaphor: "Locating both the brightness of the sky and the movement of the surface."
+        input_parameters: {
+          base_mood: { type: "enum[sad, fine, happy]", description: "Originating anchor.", required: true },
+          valence_offset: { type: "integer[-3..3]", description: "Horizontal refinement offset.", required: true },
+          energy_offset: { type: "integer[-3..3]", description: "Vertical energy/stillness offset.", required: true }
+        }
+        output_format: {
+          base_mood: "enum[sad, fine, happy]",
+          valence_offset: "integer (-3..3)",
+          valence_score: "integer (-3..13, clamped)",
+          energy_offset: "integer (-3..3, clamped)"
+        }
+        implementation: |
+          base = calculate_base_score(base_mood)
+          clamped_v = clamp(valence_offset, -3, 3)
+          clamped_e = clamp(energy_offset, -3, 3)
+          valence_score = clamp(base + clamped_v, -3, 13)
+          return { base_mood, valence_offset: clamped_v, valence_score, energy_offset: clamped_e }
+        tags: ["core", "refinement", "2d-weather"]
+      }
+
+      Function("name_the_weather") {
+        description: "Maps a 2D observation (including anchor provenance) to calm, non-judgmental observational language. Distinguishes overlapping valence scores by where the observer began (for example, sad +3 feels like 'heavy, lifting' while fine -2 feels like 'steady, leaning low') and folds in stillness/energy."
+        metaphor: "Naming the weather without arguing with it."
+        input_parameters: {
+          base_mood: { type: "enum[sad, fine, happy]", description: "Originating anchor.", required: true },
+          valence_offset: { type: "integer[-3..3]", description: "Horizontal refinement offset.", required: true },
+          energy_offset: { type: "integer[-3..3]", description: "Vertical stillness/energy offset.", required: true }
+        }
+        output_format: {
+          descriptor: "string — primary calm 1-2 word weather phrase",
+          nuance: "string — optional subtle qualifier capturing anchor direction or surface stillness"
+        }
+        implementation: |
+          compute valence_score via apply_weather_offset(base_mood, valence_offset, energy_offset)
+          when valence_offset == 0 and energy_offset == 0 (plain 1-tap):
+            sad   -> "Heavy"
+            fine  -> "Fine"
+            happy -> "Bright"
+          otherwise when energy_offset is near calm (-1..1):
+            valence_score < 0  -> "Stormy"
+            0..2               -> "Heavy"
+            3..4               -> "Clouded"
+            5                  -> "Fine"
+            6..7               -> "Clear"
+            8..9               -> "Warm"
+            10                 -> "Bright"
+            > 10               -> "Radiant"
+          when energy_offset >= 2 (high / restless / stirred):
+            low valence (<= 3)   -> "On edge" / "Squall"
+            mid valence (4..6)   -> "Stirred" / "Alert"
+            high valence (>= 7)  -> "Buzzing" / "Electric"
+          when energy_offset <= -2 (low / drained / deep still):
+            low valence (<= 3)   -> "Drained" / "Sunk"
+            mid valence (4..6)   -> "Quiet" / "Still"
+            high valence (>= 7)  -> "Peaceful" / "Soft warmth"
+          add subtle provenance nuance when valence_offset crosses toward a neighbor
+            (e.g., base_mood == sad and valence_offset > 0 -> "lifting a little";
+             base_mood == fine and valence_offset < 0 -> "leaning low";
+             base_mood == happy and valence_offset < 0 -> "quietly bright")
+        tags: ["ui", "language", "non-judgmental"]
+      }
+
+      Function("derive_pond_surface") {
+        description: "Translates internal 2D weather coordinates and the active pond theme into visual water parameters so the canvas and tide ribbon reflect the observation across dark and daylight palettes without numeric readouts."
+        metaphor: "Letting the water show what words only approximate, whatever light falls on it."
+        input_parameters: {
+          valence_score: { type: "integer[-3..13]", description: "Internal valence coordinate.", required: true },
+          energy_offset: { type: "integer[-3..3]", description: "Internal stillness/energy coordinate.", required: true },
+          theme: { type: "enum[twilight, mist, tarn]", description: "Resolved active pond palette.", required: false, default: "twilight" }
+        }
+        output_format: {
+          sky_tone: "string — interpolated upper water/sky reflection color for the active theme",
+          mid_tone: "string — interpolated midwater color",
+          deep_tone: "string — interpolated deep pond floor color",
+          shimmer_tone: "string — ripple, glint, breath-ring, and tide-contour stroke color contrasted against the active water polarity",
+          luminance: "float (0.0..1.0) — subtle surface glow",
+          ripple_frequency: "float — calm/slow near 0 and negative energy; tighter/faster at positive energy",
+          ripple_amplitude: "float — glassy near 0, heavy swell when drained/stormy, brisk chop when stirred"
+        }
+        implementation: |
+          select the 5-stop (-3, 0, 5, 10, 13) water curve for theme:
+            twilight (dark default): deep storm slate (#070e19..#22334a) -> still pond slate-blue (#0b1b2b..#2d5773) -> dusk sunlit mist (#112a3d..#7aa5a8), pale silver-to-warm-gold shimmer
+            mist (soft daylight, never harsh #ffffff): overcast river-mist (#b8c8d1..#cfdbe2) -> pale sea-glass cove (#d7e3e6..#e7eff0) -> warm sunlit shallows (#e3e5dd..#f2ebd9), deep sea-slate to warm-bronze shimmer strokes so ripples, breath rings, and tide dots stay crisp on light water
+            tarn (warm biophilic dark): deep cedar-slate (#081310..#1e332c) -> still forest moss (#0c1d18..#2b4c41) -> sun-dappled sage (#132820..#6e9681), fern-mist to warm lichen-gold shimmer
+          apply identical energy_offset wave frequency and amplitude physics across all three themes:
+            0  -> glassy calm, minimal drift
+            <0 -> slow, low-frequency swell (heavy or deeply still)
+            >0 -> higher-frequency concentric/wind ripples (stirred or buzzing)
+        tags: ["ui", "visual", "pond", "theme"]
+      }
+
+      Function("resolve_pond_theme") {
+        description: "Resolves a stored theme preference into a concrete pond palette and surface polarity. In auto mode, picks mist only when the local clock is in daytime (07:00..18:59) and the device is not in dark mode, otherwise twilight. Both conditions are needed because browsers report light even when no preference was ever set."
+        metaphor: "Reading whether dawn or dusk sits over the water."
+        input_parameters: {
+          preference: { type: "enum[twilight, mist, tarn, auto]", description: "Observer's selected theme mode.", required: true },
+          prefers_dark: { type: "boolean", description: "Result of matchMedia(prefers-color-scheme: dark).", required: false, default: false },
+          local_hour: { type: "integer[0..23]", description: "Observer's local hour. Used only when preference is auto.", required: false }
+        }
+        output_format: {
+          preference: "enum[twilight, mist, tarn, auto]",
+          resolved_theme: "enum[twilight, mist, tarn]",
+          surface_polarity: "enum[dark, light] — light for mist, dark for twilight and tarn"
+        }
+        implementation: |
+          if preference in [twilight, mist, tarn]:
+            resolved = preference
+          else (preference == auto):
+            resolved = mist if 7 <= local_hour < 19 and not prefers_dark else twilight
+            re-resolve when the device scheme changes, at the next 07:00/19:00 boundary, and when the page becomes visible again
+          surface_polarity = "light" if resolved == "mist" else "dark"
+          return { preference, resolved_theme: resolved, surface_polarity }
+        tags: ["ui", "theme", "accessibility"]
+      }
+
+      Function("read_theme_preference") {
+        description: "Reads the observer's saved theme preference from local browser storage, defaulting to 'twilight' when unset or unrecognized."
+        metaphor: "Remembering which shore the observer last visited."
+        input_parameters: {}
+        output_format: {
+          preference: "enum[twilight, mist, tarn, auto]"
+        }
+        implementation: |
+          read localStorage["mood_theme"] safely
+          return value if in [twilight, mist, tarn, auto], otherwise "twilight"
+        tags: ["persistence", "theme", "local-first"]
+      }
+
+      Function("persist_theme_preference") {
+        description: "Saves the observer's theme preference to local browser storage without requiring an account or mutating observation records."
+        metaphor: "Keeping a quiet preference on this device."
+        input_parameters: {
+          preference: { type: "enum[twilight, mist, tarn, auto]", description: "Theme preference to persist locally.", required: true }
+        }
+        output_format: {
+          saved: "boolean",
+          preference: "enum[twilight, mist, tarn, auto]"
+        }
+        implementation: |
+          write preference to localStorage["mood_theme"] safely (catching storage errors in restricted browsing modes)
+          return { saved, preference }
+        tags: ["persistence", "theme", "local-first"]
+      }
+
+      Function("choose_settle_response") {
+        description: "Chooses what the post-save settle strip offers, from mood and energy together. Asks less when energy is low and never treats a quick tap as an energy reading."
+        metaphor: "Answering the water at its own pace."
+        input_parameters: {
+          valence_score: { type: "integer[-3..13]", description: "Internal valence coordinate of the settled entry.", required: true },
+          energy_offset: { type: "integer[-3..3]", description: "Internal energy coordinate of the settled entry.", required: true },
+          refined: { type: "boolean", description: "True when the entry came from hold-and-glide or arrow-key adjustment; false for a quick tap or plain Enter/Space log, where energy_offset 0 means unknown, not steady. Session-only: never persisted.", required: true }
+        }
+        output_format: {
+          tier: "enum[savor, rest, breathe, steady, plain]",
+          message: "Optional[string] — plain text, not a control",
+          note_prompt: "Optional[string] — label of the button that opens the whisper input",
+          offer_breath: "boolean"
+        }
+        implementation: |
+          first match wins:
+            valence_score >= 7 -> savor
+              note_prompt = "Keep one small detail from right now…"
+            energy_offset <= -2 -> rest
+              message = "Noted. Nothing else needed right now."; no note_prompt
+              the settle ripple expands more slowly than usual
+            energy_offset >= 2 -> breathe
+              note_prompt = "What has your attention right now?…"; offer_breath = true
+            refined and valence_score in 4..6 -> steady
+              note_prompt = "Anything helping things feel steady?…"
+            otherwise -> plain
+              note_prompt = "Add a short note…"
+          Undo is present in every tier
+          a note skipped in any tier, including rest, can still be added later from Mood history
+        tags: ["ui", "language", "settle", "non-judgmental"]
+      }
+
+      Function("render_breath_ring") {
+        description: "Expands and contracts one luminous ring on the pond canvas for a single guided breath."
+        metaphor: "The pond breathing once with you."
+        input_parameters: {
+          inhale_ms: { type: "integer", description: "Expansion duration.", required: false, default: 4000 },
+          exhale_ms: { type: "integer", description: "Contraction duration.", required: false, default: 4000 }
+        }
+        output_format: {
+          completed: "boolean — false when interrupted"
+        }
+        implementation: |
+          keep the settle strip open; hide the breath chip and note prompt; keep Undo available
+          show "Breathe in" while the ring expands, then "Breathe out" while it contracts, announced politely to screen readers
+          when prefers-reduced-motion is set: keep the ring at a fixed size and change only the text, on the same timing
+          on completion: restore the note prompt without the chip and keep the strip open
+          on Undo or a new mood gesture: stop at once and clear the ring
+          never loop, count, or record breaths
+        tags: ["ui", "visual", "breath", "accessibility"]
+      }
+
+      Function("persist_entry") {
+        description: "Commits a settled observation to local storage under mood_history with schema version 2, preserving both anchor provenance and 2D coordinates."
+        metaphor: "The pond remembers without keeping score."
+        input_parameters: {
+          base_mood: { type: "enum[sad, fine, happy]", description: "Originating anchor.", required: true },
+          valence_offset: { type: "integer[-3..3]", description: "Horizontal offset.", required: true },
+          valence_score: { type: "integer[-3..13]", description: "Computed internal valence score.", required: true },
+          energy_offset: { type: "integer[-3..3]", description: "Vertical energy/stillness offset.", required: true },
+          descriptor: { type: "string", description: "Weather phrase captured at observation time.", required: true },
+          timestamp: { type: "datetime", description: "ISO-8601 observation timestamp.", required: true },
+          whisper: { type: "string", description: "Optional one-line note.", required: false }
+        }
+        output_format: {
+          success: "boolean",
+          entry: "ObservationEntry { id, schema_version: 2, timestamp, base_mood, valence_offset, valence_score, energy_offset, descriptor, whisper? }"
+        }
+        implementation: |
+          generate a unique id via crypto.randomUUID()
+          build entry with schema_version = 2 and all 2D coordinates + descriptor (+ whisper if non-empty)
+          append to localStorage["mood_history"] safely (handling empty or malformed storage without crashing)
+          return { success: true, entry }
+        tags: ["persistence", "local-first"]
+      }
+
+      Function("undo_entry") {
+        description: "Removes a specific observation by id from local storage."
+        metaphor: "Smoothing the water back over a stray mark."
+        input_parameters: {
+          entry_id: { type: "string", description: "Entry identifier to remove.", required: true }
+        }
+        output_format: {
+          removed: "boolean"
+        }
+        implementation: |
+          load mood_history from localStorage
+          filter out the entry matching entry_id
+          write updated list back to localStorage
+          return whether an entry was removed
+        tags: ["persistence", "undo"]
+      }
+
+      Function("attach_whisper") {
+        description: "Adds, updates, or clears the optional whisper note on an existing observation in local storage."
+        metaphor: "Tucking a pebble of context beneath a ripple."
+        input_parameters: {
+          entry_id: { type: "string", description: "Target entry identifier.", required: true },
+          whisper: { type: "string", description: "Short single-line note (trimmed; empty removes field).", required: true }
+        }
+        output_format: {
+          updated: "boolean",
+          entry: "Optional[ObservationEntry]"
+        }
+        implementation: |
+          load mood_history from localStorage
+          locate entry_id; trim whisper (cap to a gentle single-line length, e.g. 140 chars)
+          if trimmed is empty, delete whisper; otherwise set entry.whisper = trimmed
+          save back to localStorage and return the updated entry
+        tags: ["persistence", "note"]
+      }
+
+      Function("read_history") {
+        description: "Loads stored observations from local storage, transparently normalizing legacy v1 entries (where 'neutral' becomes 'fine', energy_offset defaults to 0, and valence_offset is recovered from score - base_score), filtered to an optional rolling window."
+        metaphor: "Reading the rings along the bank, old and new alike."
+        input_parameters: {
+          window_days: { type: "integer", description: "Optional number of trailing days to include; omit for full history.", required: false }
+        }
+        output_format: {
+          entries: "list[ObservationEntry] sorted oldest-to-newest"
+        }
+        implementation: |
+          parse localStorage["mood_history"] (default empty list)
+          for each legacy v1 entry (missing schema_version):
+            base_mood = "fine" if entry.mood == "neutral" else entry.mood
+            valence_score = entry.score
+            valence_offset = clamp(valence_score - calculate_base_score(base_mood), -3, 3)
+            energy_offset = 0
+            descriptor = name_the_weather(base_mood, valence_offset, energy_offset).descriptor
+          filter by window_days when provided and sort chronologically
+        tags: ["persistence", "reflection", "migration"]
+      }
+
+      Function("summarize_tide") {
+        description: "Composes a brief, observational, non-evaluative weather summary over a slice of entries. Speaks in cadence and texture—never numeric averages, streaks, or prescriptions."
+        metaphor: "A quiet glance at how the sky moved this week."
+        input_parameters: {
+          entries: { type: "list[ObservationEntry]", description: "Chronological entries in the active reflection window.", required: true }
+        }
+        output_format: {
+          headline: "string — one calm observational sentence (e.g. 'Mostly still and fine, with a brief squall Tuesday evening.')",
+          dominant_weather: "string — recurring feel in plain words",
+          count: "integer — number of ripples noticed (informational only, never a target)"
+        }
+        implementation: |
+          if entries is empty:
+            return { headline: "The pond is quiet.", dominant_weather: "Uncharted", count: 0 }
+          identify the prevailing valence band and stillness band without computing or displaying a grade average
+          note any clear shift or contrast (for example, calmer mornings vs. stirred evenings, or a return to fine after a heavy spell)
+          never emit streak counts, missed-day reminders, percentages, or advice
+        tags: ["reflection", "language", "non-judgmental"]
+      }
+
+      Function("export_memory") {
+        description: "Serializes the user's local observations into a portable JSON or CSV file download."
+        metaphor: "Bottling a sample of your own water to keep."
+        input_parameters: {
+          entries: { type: "list[ObservationEntry]", description: "Observations to export.", required: true },
+          format: { type: "enum[json, csv]", description: "Desired output format.", required: true }
+        }
+        output_format: {
+          filename: "string (e.g. moodflow-memory-YYYY-MM-DD.json)",
+          mime_type: "string",
+          payload: "string"
+        }
+        implementation: |
+          if json: pretty-print entries array with schema metadata
+          if csv: emit header (id,timestamp,base_mood,valence_offset,valence_score,energy_offset,descriptor,whisper) with proper RFC-4180 quoting
+        tags: ["export", "local-first"]
+      }
+
+      Function("import_memory") {
+        description: "Parses a MoodFlow JSON or RFC-4180 CSV backup and merges valid entries into local storage (and Firestore when synced) without overwriting."
+        metaphor: "Pouring bottled water back into the pond without disturbing what is already there."
+        input_parameters: {
+          payload: { type: "string", description: "UTF-8 JSON or CSV backup text (capped at 10 MB; rejects binary payloads).", required: true }
+        }
+        output_format: {
+          added: "integer — newly merged entries",
+          skipped_duplicates: "integer — entries already present by id or (epochMs, base_mood, valence_offset, energy_offset)",
+          skipped_invalid: "integer — malformed rows skipped",
+          error: "string | null"
+        }
+        implementation: |
+          reject empty or NUL-containing binary payloads before full parse
+          for json: accept v2 bundle ({ entries }), bare array, or legacy v1 entries
+          for csv: verify timestamp and base_mood in header line first; reject unclosed quotes
+          deduplicate by id and epoch-millisecond coordinate signature; sort chronologically
+          if newly imported entries all fall outside the active history window, switch window to All
+        tags: ["import", "local-first"]
+      }
+    }
+
+    Sprout {
+      Chain("QuickTapFlow") {
+        description: "Effortless single-tap observation: touch an anchor and release before the hold threshold to settle immediately at neutral energy."
+        metaphor: "A single drop; one clean ring."
+        links: [
+          { source: "/observe_mood", target: "calculate_base_score" },
+          { source: "calculate_base_score", target: "apply_weather_offset" },
+          { source: "apply_weather_offset", target: "name_the_weather" },
+          { source: "apply_weather_offset", target: "derive_pond_surface" },
+          { source: "/settle_ripple", target: "persist_entry" }
+        ]
+        tags: ["pipeline", "core", "tap"]
+      }
+
+      Chain("RefinedObservationFlow") {
+        description: "Hold-and-glide 2D observation: touch an anchor, hold past 200ms, glide horizontally for valence and vertically for stillness/energy, then release to settle (or glide past the rim to let it pass)."
+        metaphor: "Tracing the light and wind across the surface before letting the ripple settle."
+        links: [
+          { source: "/observe_mood", target: "calculate_base_score" },
+          { source: "/refine_weather", target: "apply_weather_offset" },
+          { source: "apply_weather_offset", target: "name_the_weather" },
+          { source: "apply_weather_offset", target: "derive_pond_surface" },
+          { source: "/settle_ripple", target: "persist_entry" }
+        ]
+        tags: ["pipeline", "core", "2d-weather"]
+      }
+
+      Chain("AfterthoughtFlow") {
+        description: "Post-settle forgiveness, an energy-aware response, and optional context: undo a stray ripple while the settle strip is open, or tuck a short whisper note beside an entry."
+        metaphor: "A quiet second thought by the water's edge."
+        links: [
+          { source: "/settle_ripple", target: "choose_settle_response" },
+          { source: "/take_one_breath", target: "render_breath_ring", description: "only when offer_breath is true and the observer taps the chip" },
+          { source: "/undo_ripple", target: "undo_entry" },
+          { source: "/attach_whisper", target: "attach_whisper" }
+        ]
+        tags: ["pipeline", "undo", "note"]
+      }
+
+      Chain("ReflectionFlow") {
+        description: "Beneath the surface: read normalized local history, resolve the active pond theme, map entries to pond surface aesthetics for the tide ribbon, compose a non-judgmental summary, and optionally export."
+        metaphor: "Watching the weather of past days drift across clear water."
+        links: [
+          { source: "/reflect_pond", target: "read_history" },
+          { source: "/reflect_pond", target: "read_theme_preference" },
+          { source: "read_theme_preference", target: "resolve_pond_theme" },
+          { source: "resolve_pond_theme", target: "derive_pond_surface" },
+          { source: "read_history", target: "derive_pond_surface" },
+          { source: "read_history", target: "summarize_tide" },
+          { source: "read_history", target: "export_memory", description: "when export_format is json or csv" }
+        ]
+        tags: ["pipeline", "reflection", "history"]
+      }
+
+      Chain("ThemeFlow") {
+        description: "Atmosphere shift: persist the observer's local theme preference, resolve auto against local daylight and system light/dark, and re-tint the living pond and UI tokens in place."
+        metaphor: "Light shifting across the pond while the water keeps its shape."
+        links: [
+          { source: "/select_theme", target: "persist_theme_preference" },
+          { source: "persist_theme_preference", target: "resolve_pond_theme" },
+          { source: "resolve_pond_theme", target: "derive_pond_surface" }
+        ]
+        tags: ["pipeline", "theme", "appearance"]
+      }
+    }
+
+    Kernels {
+      Kernel("MoodKernel") {
+        description: "Orchestrates live observation, the 1-beat gesture state machine (idle → armed → refining / rim_cancel → settled), real-time pond surface feedback across themes, and the optional single-breath settle ring."
+        metaphor: "The pond's surface tension."
+        directive_chains: ["QuickTapFlow", "RefinedObservationFlow", "AfterthoughtFlow", "ThemeFlow"]
+        parameters: {
+          hold_threshold_ms: { type: "integer", description: "Hold duration before entering 2D refinement.", default: 200 },
+          step_px: { type: "integer", description: "Pointer travel per offset detent along each axis.", default: 28 },
+          cancel_rim_px: { type: "integer", description: "Radius beyond which release lets the observation pass unsaved.", default: 165 }
+        }
+        tags: ["core", "gesture", "theme"]
+      }
+
+      Kernel("MemoryKernel") {
+        description: "Owns local-first persistence (observations and device theme preference), v1 history compatibility, quiet undo, optional whisper notes, tide reflection, and portable export."
+        metaphor: "The pond's memory beneath the surface."
+        directive_chains: ["QuickTapFlow", "RefinedObservationFlow", "AfterthoughtFlow", "ReflectionFlow", "ThemeFlow"]
+        parameters: {
+          storage_key: { type: "string", description: "Browser localStorage key holding ObservationEntry records.", default: "mood_history" },
+          theme_storage_key: { type: "string", description: "Browser localStorage key holding the device theme preference.", default: "mood_theme" },
+          whisper_max_chars: { type: "integer", description: "Soft single-line cap for optional whisper notes.", default: 140 }
+        }
+        tags: ["persistence", "reflection", "theme"]
+      }
+    }
+  }
+
+  Semantics {
+    philosophy: |
+      MoodFlow is built for noticing, not grading. Most mood trackers turn emotion into a
+      scorecard—pushing users toward a permanent 10/10 and scolding them with broken streaks
+      when they skip a day. MoodFlow holds the opposite posture: 'fine' is glassy calm, the
+      healthy resting center of the pond, not a mediocre 5 out of 10. Storms pass; bright days
+      pass; noticing where the water is right now is the entire practice.
+
+    invariants: |
+      - No visible grades: numeric coordinates (valence_score in -3..13, energy_offset in -3..3)
+        are internal machinery for smooth water rendering and history layout. The primary UI
+        never displays a giant score out of 10.
+      - No gamification: never show streaks, daily quotas, missed-day warnings, numeric
+        averages, celebratory confetti/bouncing banners, red/green pass-fail charts, or locked
+        themes/rewards gated behind usage counts.
+      - Provenance is preserved: every observation stores (base_mood, valence_offset,
+        energy_offset) alongside valence_score so overlapping totals never erase how the
+        moment actually felt (sad +3 is heavy lifting; fine -2 is steady leaning low).
+      - Effortless forgiveness: a quick tap must actually log (fixing the v1 dead-tap gap),
+        and every committed ripple can be undone from the settle strip so speed never feels risky.
+      - At most one ask: after a save the strip offers one skippable note prompt at most, and none
+        when energy is low on the sad-to-fine side. Ignoring it has no consequence.
+      - Local-first ownership: observations stay on the observer's device in mood_history by
+        default and can always be exported in full as JSON or CSV.
+      - Backward-compatible memory: v1 records ({ id, timestamp, score, mood }) with
+        mood == 'neutral' load cleanly alongside v2 2D records without losing history.
+
+    gesture_grammar: |
+      The interaction is a single continuous beat, never a form:
+      1. Idle: the pond sits still with three subtle weather anchors (Heavy, Fine, Bright) and a
+         quiet affordance to peek beneath the surface.
+      2. Quick tap (< 200ms release, minimal travel < 14px): immediately commits (base_mood, 0, 0).
+         A calm ring expands across the water, names the weather softly, and exposes a quiet
+         strip shaped by choose_settle_response, always with 'Undo' and a close button.
+      3. Hold and glide (>= 200ms, or deliberate drag >= 14px): the pond awakens under the
+         finger with a soft circular field. Horizontal travel snaps softly across
+         valence_offset (-3..+3); vertical travel snaps across energy_offset (-3 downward
+         for drained/still-low, +3 upward for stirred/restless/wired). The water's color,
+         ripple speed, and weather phrase update live in response.
+      4. Release to settle: lifting the finger inside the pond ring commits the observation
+         immediately—no separate drop-well drag that risks bumping your horizontal offset.
+      5. Let it pass (cancel): gliding past the outer cancel rim (165px) dims the ripple and
+         whispers 'Let it pass'; releasing there returns the pond to calm without saving.
+      6. Keyboard: Enter or Space on a focused anchor logs (base_mood, 0, 0). Arrow keys open
+         the same ring and move one step at a time (left/right valence, up/down energy);
+         Enter or Space saves, Escape or moving focus away cancels without saving.
+
+    settle_strip_design: |
+      The strip answers the observation rather than asking the same thing every time:
+
+        energy_offset   valence_score <= 6 (sad to fine)         valence_score >= 7 (bright)
+        <= -2           rest: quiet validation + Undo            savor prompt
+        -1..+1          steady prompt if refined and 4..6,       savor prompt
+                        otherwise the plain note prompt
+        >= +2           breathe: breath chip + attention prompt  savor prompt
+
+      - Mood is checked before energy so Peaceful and Buzzing are savored, not told to rest or
+        calm down.
+      - Quick taps always store energy 0, so a tapped Heavy or Fine gets the plain note prompt.
+      - The strip never times out. It closes with its close button or Escape, after Undo or a saved
+        note, or when another observation starts.
+      - One name per spot: the descriptor is the only mood name shown, and energy always reads Low,
+        Slightly low, Even, Slightly energized, or Energized, matching the ring's axis labels.
+        nuance is still stored and exported but not displayed.
+      - Mood history and the data dialog keep Tab inside until closed, then return focus.
+      - The strip keeps its fixed-height slot so anchors never move; below 380px the breath chip
+        shortens to 'One breath' with compact horizontal padding so the prompt wraps cleanly to
+        two lines beside the chip and Undo at 320px, with every touch target still >= 36px.
+
+    theme_design: |
+      Three natural water atmospheres plus an automatic mode, all unlocked from first launch:
+
+        id        name            polarity   character
+        twilight  Twilight Pond   dark       Deep slate-indigo water, cool mist, warm dusk gold (default)
+        mist      Morning Mist    light      Pale sea-glass & river-stone mist, deep slate-ink text, bronze/slate ripples
+        tarn      Forest Tarn     dark       Deep cedar & moss water, misty sage, sun-dappled lichen gold (warmer on heavy days)
+        auto      Auto            dynamic    Mist when it is 07:00..18:59 local time and the device is in light mode, otherwise twilight
+
+      - Physics stay invariant: valence_score (-3..13) and energy_offset (-3..3) drive the
+        exact same wave frequency, amplitude, breath-ring cadence, and settle-strip tiers in
+        every theme.
+      - Contrast across polarities: dark themes (twilight, tarn) pair pale mist ink with
+        translucent dark glass; Morning Mist flips CSS surface tokens to deep slate ink
+        (#142634) on frosted daylight glass and renders canvas ripples, wind glints, breath
+        rings, and tide-ribbon contours in darker sea-slate / warm-bronze strokes so WCAG AA
+        text contrast (>= 4.5:1) and graphical visibility hold outdoors.
+      - Light-water canvas rules (mist only): the edge vignette uses a faint sea-slate tint
+        instead of near-black so edges stay clean and text keeps its contrast, and positive
+        energy deepens shimmer strokes instead of lifting them toward cream, so stirred water
+        reads more strongly rather than fading out.
+      - Controls & 320px fit:
+        1. Top bar: a compact 38x38px circular icon button sits beside the Sync pill in a
+           right-hand cluster, cycling twilight -> mist -> tarn -> auto on tap with an
+           aria-label announcing both current and next mode (e.g. 'Theme: Twilight Pond —
+           switch to Morning Mist'), and hiding with the Sync pill during live drag/keyboard
+           refinement so the constant-height header row never shifts or wraps. Below 360px,
+           the Sync pill shortens to 'Sync' (or 'Synced' when signed in) so wordmark + theme
+           icon + sync pill always fit on one line at 320px.
+        2. Data & Sync modal: an 'Appearance' section at the top of the Data & Sync tab offers
+           all four choices directly as an accessible radio/button group (showing which palette
+           Auto currently resolves to).
+      - Device-local & schema-neutral: stored under localStorage["mood_theme"]; ObservationEntry
+        and firestore.rules stay unchanged, and Mood history renders every past entry in the
+        currently active theme.
+
+    reflection_design: |
+      Tapping the quiet surface pill ('Beneath the surface') reveals the reflection sheet
+      without ever colliding with vertical 2D dragging:
+      - Tide ribbon: a calm horizontal band of past observations where color reads
+        sky/valence and subtle wave contour reads wind/energy, spaced honestly across time.
+      - Whisper peek: tapping any ripple in the tide reveals its descriptor, time, energy, and
+        whisper note (with inline edit or quiet removal).
+      - Weather note: one plain observational sentence from summarize_tide describing the
+        window's cadence without evaluating it.
+      - Export: an unobtrusive local JSON/CSV export button tucked at the bottom edge.
+
+    decided_with_the_user_2026_12_21: |
+      Fresh take on the original v1 spec settled with the user:
+      - Upgraded the mood model from 1D emoji scores to 2D Pond Weather (valence anchored on
+        sad/fine/happy ±3 paired with stillness/energy ±3), hiding raw numbers from primary UI
+        and preserving anchor provenance.
+      - Replaced the v1 hold-and-drag-into-memory-well mechanic with an effortless 1-beat
+        gesture: quick tap logs immediately with a brief undo; hold-and-glide refines in 2D
+        and releasing commits; dragging past the outer rim cancels.
+      - Added a quiet reflection view ('beneath the surface') with a non-judgmental tide
+        history, optional one-line whisper notes, and local export—explicitly forbidding
+        streaks, grades, and evaluative charts.
+      - Refreshed mood_flow.smdl to full modern SMDL 2.3 style with a Semantics section and
+        load-bearing pond/weather metaphor throughout.
+      - Retired the legacy v1 mood_flow.holoschema file; holoschemas can be projected on
+        demand from mood_flow.smdl via smdl-forge rather than stored as a stale copy.
+
+    browser_first_and_trust_polish_2026_12_22: |
+      Refinements after mobile field review on Cloud Run:
+      - Browser-first by default with optional Cloud Sync: tapping or dragging an anchor
+        always logs immediately to browser localStorage with zero sign-in wall. Users can
+        optionally turn on Google Cloud Sync anytime from the Sync badge, Mood history, or
+        Data & Sync dialog, which merges unsynced browser entries into their private
+        Firestore collection (/observations/{id}, ownerId == request.auth.uid).
+      - OAuth & popup polish: Cloud Run reverse-proxies /__/auth/* so Google Sign-In runs
+        against the app's own HTTPS domain rather than the raw firebaseapp.com project ID;
+        closing the sign-in popup cancels silently without a stuck error banner; all notices
+        are dismissible.
+      - Plain-language UX & WCAG accessibility: kept the calm pond visual surface while
+        grounding UI copy for first-timers ('How are you feeling right now?', explicit mood &
+        energy readouts while dragging, 'Add a short note…', 'Mood history'), raised text
+        contrast, and ensured >= 36px touch targets across header, settle strip, and footer.
+      - Built-in trust & data controls: added visible Privacy, Terms, Data & Sync (JSON/CSV
+        download + full browser/cloud deletion), and Contact links on both screens.
+
+    first_visit_design: |
+      Signed out and before the first entry is logged, one line under the anchors says what the app is and that
+      it needs no account and keeps no streaks; pointer devices also get a keyboard hint. It is
+      absolutely positioned so anchors never move, and is hidden on very short screens.
+      The breath ring grows from the anchor that was logged, never from a different mood.
+
+    decided_with_the_user_2026_12_24: |
+      Custom URL, Pond Themes, and Native Android Slice 1 settled with the user:
+      - Mapped free custom domain https://moodflow.cloud.run to the Cloud Run service and
+        authorized it for first-party Google Sign-In.
+      - Designed the Pond Themes slice (spec-first for review before code): three unlocked
+        natural palettes—Twilight Pond (default dark), Morning Mist (soft daylight with deep
+        slate ink), and Forest Tarn (warm moss & cedar dark)—plus an optional Auto mode that
+        shows Morning Mist only when it is daytime and the device is in light mode.
+      - Placed a subtle 1-tap 38x38px theme cycle icon in the top bar (keeping 320px single-row
+        fit) paired with a full 4-option Appearance picker inside Data & Sync.
+      - Selected Native Kotlin + Jetpack Compose (under android/) over a TWA wrapper so the
+        1-beat gesture gains true tactile detent haptics, 120Hz edge-to-edge water rendering,
+        offline-first Room storage, and a clean path to Glance home widgets, Quick Settings
+        capture, and optional Firestore sync with https://moodflow.cloud.run.
+
+    decided_with_the_user_2026_12_30: |
+      Anchor names: Sad and Happy became Heavy and Bright, for now.
+      - Fine is a state rather than an emotion, so its neighbors are now states too. Heavy and Bright
+        leave room for more than one feeling, and the weather names, history, and ring already used them.
+      - Only the words on screen changed. base_mood is still stored, synced, and exported as sad, fine,
+        or happy, so earlier versions keep working with the same data.
+      - A plain tap always shows its anchor's current name, including taps saved as Sad or Happy.
+
+    android_native_design: |
+      Native Android companion architecture (android/) honoring every SMDL 2.3 invariant:
+      - Slice 1 (Core Compose Pond App, local-first):
+        1. Domain parity: pure Kotlin ports of WeatherEngine (calculate_base_score,
+           apply_weather_offset, name_the_weather, derive_pond_surface across Twilight Pond,
+           Morning Mist, and Forest Tarn, choose_settle_response, getEnergyLabel),
+           PondThemeResolver (twilight, mist, tarn, auto against local hour + system dark mode),
+           TideSummarizer (summarize_tide), and MemoryExporter (JSON/CSV RFC-4180).
+        2. Local-first storage: Room SQLite database (observations table matching schema_version 2
+           with id, timestamp, base_mood, valence_offset, valence_score, energy_offset, descriptor,
+           nuance, whisper) plus DataStore/SharedPreferences for device-local theme preference.
+           Zero sign-in wall on launch.
+        3. Edge-to-edge Compose PondCanvas: smooth exponential RGB + wave physics interpolation,
+           horizontal silk reflection bands, wind shimmer glints when energy > 0, ambient water
+           drops, triple-ring settle bloom, and the single 8-second guided breath ring (respecting
+           reduced-motion / animator duration scale).
+        4. Tactile 1-beat gesture grammar: Compose pointerInput on Heavy, Fine, and Bright medallions
+           (200ms hold or 14dp drag awakens the 2D compass; 28dp detents across -3..+3 valence and
+           energy; outer cancel rim lets the observation pass unsaved). Paired with native Android
+           HapticFeedbackConstants (LONG_PRESS on compass wake, CLOCK_TICK / SEGMENT_FREQUENT_TICK
+           on ±1 detent crossing, REJECT on outer rim, CONFIRM on settle).
+        5. Settle strip & reflection sheet: energy-aware settle strip (savor / rest / breathe /
+           steady / plain) with inline whisper input, Undo, and optional single breath;
+           BeneathTheSurface ModalBottomSheet with time windows (7d / 14d / 30d / All),
+           atmospheric tide ribbon, whisper editor, sample week seeder, Appearance & Data sheet,
+           and Android Share Sheet JSON/CSV export.
+      - Slice 2A (Implemented — Android-native entry points):
+        - Jetpack Glance 4x2 home screen widget (1-tap Heavy / Fine / Bright + quiet Undo, zero streaks or counts).
+        - Quick Settings TileService launching a translucent capture sheet over any app.
+      - Slice 2B (Implemented — Optional Cloud Sync):
+        - Optional Android Credential Manager + Firebase Auth (Google Sign-In) + offline-first
+          Firestore Enterprise ("moodflow-db") sync to /observations/{id}, shared across main app,
+          Quick Settings tile, Glance widget, and https://moodflow.cloud.run.
+      - Slice 3 (Optional later): Wear OS Tile with rotating crown/bezel for energy depth.
+      - Explicitly omitted on Android: scheduled check-in nags, streak widgets, and Health Connect
+        breath-counting writes (preserving the never-count-breaths and zero-guilt invariants).
+
+    implementation_status: |
+      Stage: v2_live (web deployed to https://moodflow.cloud.run) + android_slice_2_complete.
+      Web module mapping (app/):
+      - app/src/lib/weather.ts: calculate_base_score, apply_weather_offset, name_the_weather,
+        derive_pond_surface (all three palettes), choose_settle_response.
+      - app/src/lib/theme.ts: resolve_pond_theme, read_theme_preference, persist_theme_preference;
+        app/src/components/ThemeControls.tsx: /select_theme controls; app/src/index.css: UI tokens.
+      - app/src/lib/memory.ts: browser-first localStorage + optional Firestore sync
+        (persist_entry, undo_entry, attach_whisper, read_local_history, read_history,
+        sync_local_entries_to_cloud, delete_all_entries, summarize_tide, export_memory).
+      - app/src/lib/firebase.ts: first-party Cloud Run authDomain resolution, Google Sign-In,
+        and structured FirestoreErrorInfo handling.
+      - app/src/components/PondCanvas.tsx (render_breath_ring), WeatherAnchors.tsx, BeneathTheSurface.tsx,
+        PrivacyAndDataModal.tsx, app/src/App.tsx, app/server.js.
+      Android module mapping (android/):
+      - android/app/src/main/kotlin/run/cloud/moodflow/domain/WeatherEngine.kt: SMDL 2.3 2D weather model,
+        5-stop theme palettes, naming, and settle response tiers.
+      - android/app/src/main/kotlin/run/cloud/moodflow/domain/PondTheme.kt: theme preference & Auto resolver.
+      - android/app/src/main/kotlin/run/cloud/moodflow/domain/TideMemory.kt: summarize_tide, window filter,
+        sample week generator, and JSON/CSV MemoryExporter.
+      - android/app/src/main/kotlin/run/cloud/moodflow/data/: Room ObservationEntity, ObservationDao,
+        MoodFlowDatabase, ThemePreferences, SyncPreferences, CloudSyncCodec, GoogleAuthManager,
+        CloudSyncEngine, MoodFlowContainer, and MoodFlowRepository.
+      - android/app/src/main/kotlin/run/cloud/moodflow/widget/: MoodFlowWidget, MoodFlowWidgetReceiver.
+      - android/app/src/main/kotlin/run/cloud/moodflow/tile/: MoodFlowTileService, QuickCaptureActivity.
+      - android/app/src/main/kotlin/run/cloud/moodflow/ui/: PondCanvas.kt, WeatherAnchors.kt,
+        AdjustMoodSheet.kt, SettleStrip.kt, BeneathTheSurfaceSheet.kt, AppearanceAndDataSheet.kt,
+        ExportShareHelper.kt, MoodFlowScreen.kt, and MoodFlowViewModel.kt.
+      - Android privacy & accessibility hardening: allowBackup=false with full cloud-backup and
+        device-transfer exclusions; Delete all removes cached Share Sheet exports; anchors support
+        Tab focus, Enter/Space/Arrow/Escape keys, semantic click, and Switch Access stepper sheet.
+      Not yet entangled with a .lock.json; run smdl-forge plan/accept entangle when ready.
+
+    open_questions: |
+      - History impermanence echoes: whether summarize_tide should occasionally include a
+        calm, self-referenced impermanence observation when past entries show heavier spells
+        returning toward Fine (without computing streaks or numeric scores).
+      - Tactile feedback: optional muted-by-default soft water tone alongside Android detent haptics?
+      - Release distribution: Play Store App Signing + R8 shrinking & release keystore via GitHub Secrets?
+  }
+}

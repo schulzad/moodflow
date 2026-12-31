@@ -1,0 +1,137 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection: observations (ID: auto-generated document ID)
+// Fields:
+//   - ownerId: string (required, immutable, == request.auth.uid, 1..128 chars)
+//   - schema_version: int (required, immutable, == 2)
+//   - timestamp: string (required, immutable, ISO-8601 datetime, 10..40 chars)
+//   - base_mood: string (required, immutable, one of ['sad', 'fine', 'happy'])
+//   - valence_offset: int (required, immutable, -3..3)
+//   - valence_score: int (required, immutable, -3..13, matches base_mood + valence_offset)
+//   - energy_offset: int (required, immutable, -3..3)
+//   - descriptor: string (required, immutable, 1..40 chars)
+//   - nuance: string (optional, immutable, 0..100 chars)
+//   - whisper: string (optional, mutable by owner only, 0..140 chars)
+//
+// Access Matrix:
+// Collection observations:
+//   - get, list: authenticated owner only (resource.data.ownerId == request.auth.uid)
+//   - create: authenticated user creating own doc (request.resource.data.ownerId == request.auth.uid) with full schema validation
+//   - update: authenticated owner only (resource.data.ownerId == request.auth.uid); mutable fields: ['whisper'] only; all other fields immutable
+//   - delete: authenticated owner only (resource.data.ownerId == request.auth.uid)
+// All other collections/paths: denied by default.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidIsoTimestamp(ts) {
+      return ts is string
+        && ts.size() >= 10
+        && ts.size() <= 40
+        && ts.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$");
+    }
+
+    function isValidBaseScoreMatch(baseMood, valenceOffset, valenceScore) {
+      return (baseMood == 'sad' && valenceScore == valenceOffset)
+        || (baseMood == 'fine' && valenceScore == 5 + valenceOffset)
+        || (baseMood == 'happy' && valenceScore == 10 + valenceOffset);
+    }
+
+    function isValidObservation(data) {
+      return hasRequiredFields(data, [
+          'ownerId',
+          'schema_version',
+          'timestamp',
+          'base_mood',
+          'valence_offset',
+          'valence_score',
+          'energy_offset',
+          'descriptor'
+        ])
+        && hasOnlyAllowedFields(data, [
+          'ownerId',
+          'schema_version',
+          'timestamp',
+          'base_mood',
+          'valence_offset',
+          'valence_score',
+          'energy_offset',
+          'descriptor',
+          'nuance',
+          'whisper'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() > 0
+        && data.ownerId.size() <= 128
+        && data.schema_version is int
+        && data.schema_version == 2
+        && isValidIsoTimestamp(data.timestamp)
+        && data.base_mood is string
+        && data.base_mood in ['sad', 'fine', 'happy']
+        && data.valence_offset is int
+        && data.valence_offset >= -3
+        && data.valence_offset <= 3
+        && data.valence_score is int
+        && data.valence_score >= -3
+        && data.valence_score <= 13
+        && isValidBaseScoreMatch(data.base_mood, data.valence_offset, data.valence_score)
+        && data.energy_offset is int
+        && data.energy_offset >= -3
+        && data.energy_offset <= 3
+        && data.descriptor is string
+        && data.descriptor.size() > 0
+        && data.descriptor.size() <= 40
+        && (!('nuance' in data) || (data.nuance is string && data.nuance.size() <= 100))
+        && (!('whisper' in data) || (data.whisper is string && data.whisper.size() <= 140));
+    }
+
+    match /observations/{observationId} {
+      allow get, list: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidObservation(request.resource.data);
+
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId
+        && areImmutableFieldsUnchanged([
+          'ownerId',
+          'schema_version',
+          'timestamp',
+          'base_mood',
+          'valence_offset',
+          'valence_score',
+          'energy_offset',
+          'descriptor',
+          'nuance'
+        ])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['whisper'])
+        && isValidObservation(request.resource.data);
+
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
