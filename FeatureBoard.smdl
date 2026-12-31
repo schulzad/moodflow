@@ -1,0 +1,124 @@
+Seedscript module description language 2.3
+
+Module("FeatureBoard") {
+  description: "What comes next for MoodFlow, and what is still wrong with it. Each card is a Function named for what should become true, with one status and one kind, linked from every app it changes inside the milestone Chain it belongs to. mood_flow.smdl holds the design; a card comes down when it ships."
+  metaphor: "Stepping stones set out on the bank, in the order they will be laid."
+  version: "0.1"
+  tags: ["backlog", "feature-board", "progress", "moodflow"]
+
+  components: {
+    Roots {
+      Directive("/web") {
+        description: "Cards that change the web app in app/."
+        metaphor: "The pond through a window."
+        kernel: "BoardKernel"
+        tags: ["surface", "web"]
+      }
+
+      Directive("/android") {
+        description: "Cards that change the Android app in android/, its home screen widget or its Quick Settings tile."
+        metaphor: "The pond in your hand."
+        kernel: "BoardKernel"
+        tags: ["surface", "android"]
+      }
+    }
+
+    Bloom {
+      Function("drag_from_the_home_screen") {
+        description: "The widget leads to the same two-axis drag as the app. Asked in issue #1: 'two axis drag like you can on the main app. not simple buttons if we can. otherwise im not sure i see the benefit of a widget'. Android widgets only receive taps and vertical swipes, so the drag can't happen inside the widget. Its pond opens the Quick Settings tile's capture sheet instead, which has the full compass, and the three mood buttons still log in one tap. Built 2026-12-31. Done when it ships in an Android release and a mood has been dragged from the home screen on a phone."
+        tags: ["android", "status:now", "kind:feature", "2026-12-31"]
+      }
+
+      Function("keep_samples_out_of_real_history") {
+        description: "A sample week can't be mistaken for real entries. Read from the code 2026-12-31: 'Preview with a sample week' adds made-up entries to the real history, unmarked, and uploads them when Cloud Sync is on. It is offered whenever the chosen window, 14 days by default, is empty, so someone back after two quiet weeks can get it too. That breaks the observation integrity invariant. Done when a sample can be looked at and leaves nothing behind."
+        tags: ["web", "android", "status:next", "kind:bug", "2026-12-31"]
+      }
+
+      Function("say_when_history_could_be_lost") {
+        description: "People know when their entries could disappear, and how to keep them. Read from the code and WebKit's documentation 2026-12-31, not reproduced: Safari deletes a site's storage after seven days of use without a tap there, unless it is a Home Screen app. On Android, backups are off on purpose, so a new phone or a reinstall starts empty unless entries were synced or exported. Neither app says so. Done when both do, in plain words, before it can happen."
+        implementation: |
+          Needs a decision before code. Shapes:
+          1. One line where each app already says where entries are stored.
+          2. A web app that installs to the Home Screen, which Safari doesn't clear.
+          3. A quiet, skippable offer to export once there is something worth keeping.
+        tags: ["web", "android", "status:next", "kind:bug", "needs-decision", "2026-12-31"]
+      }
+
+      Function("keep_note_edits_and_deletes_until_confirmed") {
+        description: "A note edit or a delete on a synced entry survives closing the tab early, as new entries do. Reproduced 2026-12-31 against a local Firestore emulator: with the connection off, edit a synced entry's note or delete the entry, close the tab and reopen it, and the change is undone. The entry itself is safe. Done when both changes survive."
+        tags: ["web", "status:later", "kind:bug", "2026-12-31"]
+      }
+
+      Function("name_a_flat_fine") {
+        description: "Someone who feels flat or numb finds a word for it. Read from the code 2026-12-31: low-energy Fine is named Quiet or Deep still, which both sound pleasant. A How We Feel reviewer in October 2022 could choose calm and said it didn't fit: 'I'm just okay, not feeling much of anything.' Done when a flat day has a name that is neither pleasant nor a verdict."
+        implementation: |
+          Needs a decision before code. Shapes:
+          1. A plainer name for Fine at the lowest energy, such as Flat.
+          2. Keep the names, and stop tying Fine to 'glassy calm' in the stored nuance and the spec.
+        tags: ["web", "android", "status:later", "kind:polish", "needs-decision", "2026-12-31"]
+      }
+    }
+
+    Sprout {
+      Chain("CaptureFromAnywhere") {
+        description: "Milestone: the full gesture is one tap away without opening the app."
+        metaphor: "A path to the water from every door."
+        links: [
+          { source: "/android", target: "drag_from_the_home_screen" }
+        ]
+        tags: ["milestone", "now"]
+      }
+
+      Chain("NothingIsLost") {
+        description: "Milestone: what was logged stays, what wasn't is never made up, and nobody is surprised by a missing history."
+        metaphor: "A pond that keeps its own level."
+        links: [
+          { source: "/web", target: "keep_samples_out_of_real_history" },
+          { source: "/android", target: "keep_samples_out_of_real_history" },
+          { source: "/web", target: "say_when_history_could_be_lost" },
+          { source: "/android", target: "say_when_history_could_be_lost" },
+          { source: "/web", target: "keep_note_edits_and_deletes_until_confirmed" }
+        ]
+        tags: ["milestone", "next"]
+      }
+
+      Chain("EveryMoodHasAWord") {
+        description: "Milestone: nobody has to pick a word that isn't true."
+        metaphor: "Naming the weather that is there."
+        links: [
+          { source: "/web", target: "name_a_flat_fine" },
+          { source: "/android", target: "name_a_flat_fine" }
+        ]
+        tags: ["milestone", "later"]
+      }
+    }
+
+    Kernels {
+      Kernel("BoardKernel") {
+        description: "The rules that keep the board short and true."
+        metaphor: "Lay a stone only where someone will step."
+        directive_chains: ["CaptureFromAnywhere", "NothingIsLost", "EveryMoodHasAWord"]
+        invariants: [
+          "NAMED FOR WHAT SHOULD BECOME TRUE: a card is named for the outcome, never the symptom.",
+          "THE SPEC HOLDS THE DESIGN: once mood_flow.smdl designs something, its card points there and says what done means.",
+          "EVIDENCE TRAVELS WITH IT: a card says when and how it was seen, or that it was read from the code and not reproduced.",
+          "ONE MILESTONE, ONE STATUS, ONE KIND: status is now, next or later; kind is feature, bug or polish. A card that needs a decision lists its shapes.",
+          "THE ONE-BEAT GESTURE STAYS: no card adds a step to logging a mood.",
+          "TAKEN DOWN WHEN IT SHIPS: not when it is built. Semantics.done says where it went."
+        ]
+        tags: ["core", "triage", "progress"]
+      }
+    }
+  }
+
+  Semantics {
+    progress: |
+      As of 2026-12-31. The session that moves a card rewrites this.
+      - CaptureFromAnywhere: the widget's pond is built and waits for an Android release.
+      - NothingIsLost: samples come first, then the storage warning, which needs a decision.
+      - EveryMoodHasAWord: needs a decision.
+
+    done: |
+      Nothing yet. A card that ships is listed here with the date and where it went.
+  }
+}

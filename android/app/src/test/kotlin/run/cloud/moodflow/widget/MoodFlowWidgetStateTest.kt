@@ -1,5 +1,6 @@
 package run.cloud.moodflow.widget
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,6 +17,14 @@ class MoodFlowWidgetStateTest {
     assertFalse(WidgetBannerState(null, "Fine").hasUndoableEntry)
     assertFalse(WidgetBannerState("  ", "Fine").hasUndoableEntry)
     assertTrue(WidgetBannerState("id-1", "Cloudy").hasUndoableEntry)
+  }
+
+  @Test
+  fun `pond only shows when the widget is tall enough for it`() {
+    assertFalse(hasRoomForPond(110.dp))
+    assertFalse(hasRoomForPond(167.dp))
+    assertTrue(hasRoomForPond(168.dp))
+    assertTrue(hasRoomForPond(240.dp))
   }
 
   @Test

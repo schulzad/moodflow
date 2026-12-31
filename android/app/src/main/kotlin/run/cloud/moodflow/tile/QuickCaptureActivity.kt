@@ -1,5 +1,6 @@
 package run.cloud.moodflow.tile
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
@@ -78,7 +79,7 @@ import run.cloud.moodflow.ui.theme.MoodFlowTheme
 import java.time.LocalTime
 
 /**
- * Translucent capture overlay launched from the Quick Settings tile over any app.
+ * Translucent capture overlay launched from the Quick Settings tile over any app, or from the widget's pond.
  * Reuses the full 1-tap, 2D glide compass, keyboard, and accessibility grammar and writes directly to Room.
  */
 class QuickCaptureActivity : ComponentActivity() {
@@ -140,6 +141,13 @@ class QuickCaptureActivity : ComponentActivity() {
         )
       }
     }
+  }
+
+  companion object {
+    fun launchIntent(context: Context): Intent =
+      Intent(context, QuickCaptureActivity::class.java).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+      }
   }
 }
 
