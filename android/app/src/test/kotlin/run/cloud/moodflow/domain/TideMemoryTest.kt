@@ -41,12 +41,12 @@ class TideMemoryTest {
     val fixedInstant = Instant.parse("2026-12-24T15:00:00Z")
 
     val json = TideMemory.exportMemory(listOf(entry), ExportFormat.JSON, fixedInstant)
-    assertEquals("moodflow-entries-2026-12-24.json", json.filename)
+    assertEquals("pond-weather-entries-2026-12-24.json", json.filename)
     assertTrue(json.payload.contains("\"schema_version\": 2"))
     assertTrue(json.payload.contains("\"descriptor\": \"Clear\""))
 
     val csv = TideMemory.exportMemory(listOf(entry), ExportFormat.CSV, fixedInstant)
-    assertEquals("moodflow-entries-2026-12-24.csv", csv.filename)
+    assertEquals("pond-weather-entries-2026-12-24.csv", csv.filename)
     assertTrue(csv.payload.startsWith("id,timestamp,base_mood,valence_offset,valence_score,energy_offset,descriptor,note\n"))
     assertTrue(csv.payload.contains("\"Quiet, \"\"warm\"\" tea\""))
   }
