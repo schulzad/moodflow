@@ -229,7 +229,7 @@ export function PrivacyAndDataModal({
                     <p className="text-xs text-ink-soft/75 mt-1 leading-relaxed">
                       {user
                         ? `Signed in as ${user.email || 'your Google account'}. New entries sync across your devices and keep a local copy in this browser.`
-                        : 'MoodFlow works completely without an account. Entries live in this browser unless you choose to sync across devices.'}
+                        : 'Pond Weather works completely without an account. Entries live in this browser unless you choose to sync across devices.'}
                     </p>
                   </div>
                 </div>
@@ -380,7 +380,7 @@ export function PrivacyAndDataModal({
                   1. Local-first by default
                 </h3>
                 <p>
-                  You can use MoodFlow without creating an account. By default, your mood
+                  You can use Pond Weather without creating an account. By default, your mood
                   selections, mood/energy adjustments, timestamps, and optional short notes are
                   saved only in your browser&apos;s <code className="text-link">localStorage</code>{' '}
                   on your device. Nothing is sent over the network unless you turn on Cloud Sync.
@@ -405,7 +405,7 @@ export function PrivacyAndDataModal({
                   3. No ads, analytics trackers, or data sales
                 </h3>
                 <p>
-                  MoodFlow does not run ad networks, third-party analytics pixels, or behavioral
+                  Pond Weather does not run ad networks, third-party analytics pixels, or behavioral
                   profiling scripts. Your mood entries and notes are never sold, shared with
                   advertisers, or used to train external models.
                 </p>
@@ -438,7 +438,7 @@ export function PrivacyAndDataModal({
                   Personal reflection, not medical care
                 </h3>
                 <p>
-                  MoodFlow is a personal self-reflection journal designed for noticing everyday
+                  Pond Weather is a personal self-reflection journal designed for noticing everyday
                   moods without judgment, scores, or streaks. It is not a medical device,
                   clinical diagnostic tool, or substitute for professional mental health care.
                 </p>
@@ -454,7 +454,7 @@ export function PrivacyAndDataModal({
                   Your content &amp; warranty
                 </h3>
                 <p>
-                  You retain full ownership of every entry and note you record. MoodFlow is
+                  You retain full ownership of every entry and note you record. Pond Weather is
                   provided &ldquo;as is&rdquo; without warranties of uninterrupted availability—we
                   recommend exporting periodic JSON or CSV backups of entries you want to keep
                   long-term.

@@ -152,7 +152,7 @@ export async function signInWithGoogle(): Promise<SignInOutcome> {
         needsExternalBrowser: true,
         standaloneUrl: standaloneUrl.toString(),
         message:
-          'Google Sign-In cannot open inside an embedded preview frame. Open MoodFlow in a full browser tab to enable Cloud Sync.',
+          'Google Sign-In cannot open inside an embedded preview frame. Open Pond Weather in a full browser tab to enable Cloud Sync.',
       };
     }
 

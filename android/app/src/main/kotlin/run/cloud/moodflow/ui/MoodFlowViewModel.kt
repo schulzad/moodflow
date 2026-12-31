@@ -325,9 +325,9 @@ class MoodFlowViewModel(application: Application) : AndroidViewModel(application
         val payload = textResult.getOrElse { err ->
           _importStatus.value = when {
             err is IllegalArgumentException && err.message == "too_large" ->
-              "That file is too large to be a MoodFlow export."
+              "That file is too large to be a Pond Weather export."
             err is IllegalArgumentException && err.message == "binary" ->
-              "That file doesn't look like a MoodFlow export."
+              "That file doesn't look like a Pond Weather export."
             else ->
               "Could not read that file. Please try again."
           }

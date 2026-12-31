@@ -266,7 +266,7 @@ private fun QuickCaptureOverlay(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = "MOODFLOW",
+          text = "POND WEATHER",
           color = tokens.inkSoft.copy(alpha = 0.85f),
           fontSize = 11.sp,
           fontWeight = FontWeight.SemiBold,

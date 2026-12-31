@@ -291,9 +291,9 @@ fun AppearanceAndDataSheet(
             "Signed in as $identity. New entries sync across your devices (including moodflow.cloud.run) and keep a local copy on this phone."
           } else {
             when (entryCount) {
-              0 -> "MoodFlow works privately without an account. Entries stay on this phone unless you turn on Cloud Sync with Google to sync with moodflow.cloud.run."
-              1 -> "MoodFlow works privately without an account. Your 1 entry stays on this phone unless you turn on Cloud Sync with Google to sync across devices."
-              else -> "MoodFlow works privately without an account. Your $entryCount entries stay on this phone unless you turn on Cloud Sync with Google to sync across devices."
+              0 -> "Pond Weather works privately without an account. Entries stay on this phone unless you turn on Cloud Sync with Google to sync with moodflow.cloud.run."
+              1 -> "Pond Weather works privately without an account. Your 1 entry stays on this phone unless you turn on Cloud Sync with Google to sync across devices."
+              else -> "Pond Weather works privately without an account. Your $entryCount entries stay on this phone unless you turn on Cloud Sync with Google to sync across devices."
             }
           },
           color = tokens.inkSoft.copy(alpha = 0.78f),

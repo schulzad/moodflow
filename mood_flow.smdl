@@ -1,9 +1,13 @@
 Seedscript module description language 2.3
 
-# MoodFlow — observation without judgment.
+# Pond Weather (formerly MoodFlow) — observation without judgment.
+# Every kind of weather belongs.
 # Evolved from the v1 1D emoji prototype into a 2D Pond Weather model (valence × stillness),
 # an effortless 1-beat gesture grammar, and a quiet, non-gamified reflection view.
 Module("MoodFlow") {
+  brand: "Pond Weather"
+  tagline: "A private mood log, one gesture at a time."
+  philosophy: "Every kind of weather belongs."
   description: "A minimalist, gesture-based emotional awareness app built around observation without judgment. Users touch one of three weather anchors (Cloudy, Fine, Bright) to log immediately, or hold and glide across a 2D pond surface to refine both valence (±3) and stillness/energy (±3). Releasing lets the ripple settle into local memory, with a brief undo window and an optional one-line whisper note. Beneath the surface sits a quiet tide history—no streaks, no scores as grades, no red/green charts—where 'fine' is glassy calm, the healthy center of gravity."
   metaphor: "A still pond reflecting the weather—sky and wind, light and chop—sometimes stormy, sometimes bright, sometimes restless, sometimes glassy, always returning to calm."
   version: "2.0"

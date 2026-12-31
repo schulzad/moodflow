@@ -509,7 +509,7 @@ export function App() {
         added: 0,
         skippedDuplicates: 0,
         skippedInvalid: 0,
-        error: 'That file is too large to be a MoodFlow export.',
+        error: 'That file is too large to be a Pond Weather export.',
       };
     }
     const activeUid = auth.currentUser?.uid ?? null;
@@ -626,7 +626,7 @@ export function App() {
             liveRefine ? 'opacity-0' : 'opacity-100'
           }`}
         >
-          MoodFlow
+          Pond Weather
         </span>
 
         {!liveRefine ? (

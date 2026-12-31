@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">MoodFlow</string>
+    <string name="app_name">Pond Weather</string>
     <string name="widget_description">Log a mood in one tap, or open the pond to drag mood and energy. No streaks or grades.</string>
     <string name="qs_tile_label">Log mood</string>
-    <string name="qs_tile_subtitle">MoodFlow</string>
+    <string name="qs_tile_subtitle">Pond Weather</string>
 </resources>

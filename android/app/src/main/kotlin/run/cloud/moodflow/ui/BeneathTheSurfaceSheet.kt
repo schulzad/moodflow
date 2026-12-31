@@ -503,7 +503,7 @@ fun BeneathTheSurfaceSheet(
                 Text(
                   text = buildString {
                     if (gapRange.isNotEmpty()) append("$gapRange — ")
-                    append("no entries recorded during this stretch. MoodFlow leaves unobserved time open rather than assuming or averaging across it.")
+                    append("no entries recorded during this stretch. Pond Weather leaves unobserved time open rather than assuming or averaging across it.")
                   },
                   color = tokens.inkSoft.copy(alpha = 0.76f),
                   fontSize = 12.sp,

@@ -274,7 +274,7 @@ fun MoodFlowScreen(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = "MOODFLOW",
+          text = "POND WEATHER",
           color = tokens.ink.copy(alpha = 0.90f),
           fontSize = 12.sp,
           fontWeight = FontWeight.SemiBold,

@@ -652,7 +652,7 @@ export function BeneathTheSurface({
                   </p>
                   <p className="text-xs text-ink-soft/75 leading-relaxed">
                     {formatGapRange(activeGap.startIso, activeGap.endIso)} — no entries recorded
-                    during this stretch. MoodFlow leaves unobserved time open rather than assuming
+                    during this stretch. Pond Weather leaves unobserved time open rather than assuming
                     or averaging across it.
                   </p>
                 </div>

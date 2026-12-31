@@ -74,10 +74,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.name }}
         run: |
-          apk="$RUNNER_TEMP/moodflow-$VERSION.apk"
+          apk="$RUNNER_TEMP/pond-weather-$VERSION.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           previous="$(git describe --tags --abbrev=0 --match 'android-v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)"
           git log --first-parent --format=%s "${previous:+$previous..}$GITHUB_REF_NAME" -- . |
             sed -nE 's/^Merge pull request #([0-9]+) .*/\1/p; s/.* \(#([0-9]+)\)$/\1/p' |
             while read -r pr; do gh pr view "$pr" --json number,title --jq '"* \(.title) (#\(.number))"' || true; done > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --title "MoodFlow Android $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --title "Pond Weather Android $VERSION" --notes-file "$RUNNER_TEMP/notes.md"

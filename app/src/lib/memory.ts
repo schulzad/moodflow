@@ -702,7 +702,7 @@ export function export_memory(
   if (format === 'json') {
     const payload = JSON.stringify(
       {
-        app: 'MoodFlow',
+        app: 'Pond Weather',
         schema_version: 2,
         exported_at: new Date().toISOString(),
         entries,
@@ -711,7 +711,7 @@ export function export_memory(
       2,
     );
     return {
-      filename: `moodflow-entries-${dateStamp}.json`,
+      filename: `pond-weather-entries-${dateStamp}.json`,
       mime_type: 'application/json;charset=utf-8',
       payload,
     };
@@ -744,7 +744,7 @@ export function export_memory(
   );
 
   return {
-    filename: `moodflow-entries-${dateStamp}.csv`,
+    filename: `pond-weather-entries-${dateStamp}.csv`,
     mime_type: 'text/csv;charset=utf-8',
     payload: [header, ...rows].join('\n'),
   };
@@ -899,7 +899,7 @@ function parseCsvRows(input: string): string[][] | null {
  * Parses and validates a MoodFlow JSON or CSV export file without mutating storage.
  */
 export function parse_import_memory(payload: string): ParsedImport {
-  const unrecognizedError = "That file doesn't look like a MoodFlow export.";
+  const unrecognizedError = "That file doesn't look like a Pond Weather export.";
   if (payload.includes('\u0000')) {
     return { ok: false, entries: [], invalidCount: 0, error: unrecognizedError };
   }

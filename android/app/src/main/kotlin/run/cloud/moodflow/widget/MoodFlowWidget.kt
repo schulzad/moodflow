@@ -201,7 +201,7 @@ private fun MoodFlowWidgetContent(
           maxLines = 1,
           modifier = GlanceModifier
             .defaultWeight()
-            .semantics { contentDescription = "${banner.descriptor} saved. Open MoodFlow" }
+            .semantics { contentDescription = "${banner.descriptor} saved. Open Pond Weather" }
             .clickable(actionStartActivity<MainActivity>()),
         )
         Spacer(modifier = GlanceModifier.width(6.dp))
@@ -247,7 +247,7 @@ private fun MoodFlowWidgetContent(
         }
       } else {
         Text(
-          text = "MOODFLOW",
+          text = "POND WEATHER",
           style = TextStyle(
             color = ColorProvider(tokens.inkSoft),
             fontSize = 11.sp,
@@ -255,7 +255,7 @@ private fun MoodFlowWidgetContent(
           ),
           modifier = GlanceModifier
             .defaultWeight()
-            .semantics { contentDescription = "Open MoodFlow" }
+            .semantics { contentDescription = "Open Pond Weather" }
             .clickable(actionStartActivity<MainActivity>()),
         )
         if (showPond) {
@@ -267,7 +267,7 @@ private fun MoodFlowWidgetContent(
             ),
             maxLines = 1,
             modifier = GlanceModifier
-              .semantics { contentDescription = "Open MoodFlow" }
+              .semantics { contentDescription = "Open Pond Weather" }
               .clickable(actionStartActivity<MainActivity>()),
           )
         } else {

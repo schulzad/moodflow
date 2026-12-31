@@ -60,7 +60,7 @@ data class ExportArtifact(
 
 @Serializable
 private data class JsonExportBundle(
-  val app: String = "MoodFlow",
+  val app: String = "Pond Weather",
   @SerialName("schema_version") val schemaVersion: Int = 2,
   @SerialName("exported_at") val exportedAt: String,
   val entries: List<ObservationEntry>,
@@ -201,7 +201,7 @@ object TideMemory {
           JsonExportBundle(exportedAt = isoNow, entries = entries)
         )
         ExportArtifact(
-          filename = "moodflow-entries-$dateStamp.json",
+          filename = "pond-weather-entries-$dateStamp.json",
           mimeType = "application/json",
           payload = payload,
         )
@@ -230,7 +230,7 @@ object TideMemory {
           ).joinToString(",") { csvEscape(it) }
         }
         ExportArtifact(
-          filename = "moodflow-entries-$dateStamp.csv",
+          filename = "pond-weather-entries-$dateStamp.csv",
           mimeType = "text/csv",
           payload = (listOf(header) + rows).joinToString("\n"),
         )
@@ -433,7 +433,7 @@ object TideMemory {
   }
 
   fun parseImport(payload: String): ParsedImport {
-    val unrecognizedError = "That file doesn't look like a MoodFlow export."
+    val unrecognizedError = "That file doesn't look like a Pond Weather export."
     if (payload.contains('\u0000')) {
       return ParsedImport(ok = false, entries = emptyList(), error = unrecognizedError)
     }

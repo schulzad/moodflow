@@ -1,15 +1,18 @@
-# MoodFlow
+# Pond Weather
 
-A minimalist, gesture-based emotional awareness app built around observation without judgment—where *Fine* is glassy calm, not a 5/10 failure state.
+**A private mood log, one gesture at a time.** *Every kind of weather belongs.*
 
-Tap Cloudy, Fine or Bright to log how you feel, or hold and drag to adjust mood and energy. Entries stay on your device unless you sign in with Google to sync them.
+What if checking your mood was as easy as checking the weather? Tap **Cloudy**, **Fine** or **Bright** to log how you feel, or hold and drag across the pond to adjust mood and energy—where *Fine* is glassy calm, not a 5/10 failure state. No scores, no streaks, nothing to achieve. Entries stay on your device unless you sign in with Google to sync them.
 
-Use it in your browser at [moodflow.cloud.run](https://moodflow.cloud.run), or get the Android app from [Releases](https://github.com/schulzad/moodflow/releases).
+- **Website:** [schulzad.github.io/moodflow](https://schulzad.github.io/moodflow/)
+- **Web App:** [moodflow.cloud.run](https://moodflow.cloud.run)
+- **Android APK:** [GitHub Releases](https://github.com/schulzad/moodflow/releases)
 
-- **Spec:** [`mood_flow.smdl`](mood_flow.smdl) (SMDL 2.3) describes the mood model, gestures, sync, non-judgment rules and Android design.
+- **Spec:** [`mood_flow.smdl`](mood_flow.smdl) (SMDL 2.3) describes the Pond Weather mood model, gestures, sync, non-judgment rules and Android design.
 - **Feature board:** [`FeatureBoard.smdl`](FeatureBoard.smdl) lists what comes next and the known issues.
 - **Web App:** [`app/`](app/) uses React 19, TypeScript and Vite. It saves to browser `localStorage`, optionally syncs through Firebase Auth and Firestore, and runs on Cloud Run via `app/server.js`.
 - **Android App:** [`android/`](android/) uses Kotlin, Jetpack Compose and Room. It has the same optional sync, plus a home screen widget, a Quick Settings tile and haptics.
+- **Landing Page:** [`docs/`](docs/) hosts the static GitHub Pages site.
 
 Both apps have three pond themes plus an Auto mode, and can import and export entries as JSON or CSV.
 
@@ -53,8 +56,8 @@ Signing uses the `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` repos
 
 ## Using Your Own Firebase Project
 
-Cloud sync is optional, and the Firebase config in this repo points to the live MoodFlow project. To run your own version, replace `app/firebase-applet-config.json` and `android/app/google-services.json`, create a Firestore database named `moodflow-db`, and deploy the rules in `app/firestore.rules` to it.
+Cloud sync is optional, and the Firebase config in this repo points to the live Pond Weather (MoodFlow) project. To run your own version, replace `app/firebase-applet-config.json` and `android/app/google-services.json`, create a Firestore database named `moodflow-db`, and deploy the rules in `app/firestore.rules` to it.
 
 ## License
 
-MoodFlow is source available under the [PolyForm Shield License 1.0.0](LICENSE.md). You can read, use, change and share the code, but you can't use it to offer a product that competes with MoodFlow, even a free one.
+Pond Weather is source available under the [PolyForm Shield License 1.0.0](LICENSE.md). You can read, use, change and share the code, but you can't use it to offer a product that competes with Pond Weather, even a free one.
